@@ -1,0 +1,28 @@
+# Secrets (never commit!)
+.env
+
+# Build artifacts (wav, srt, mp4, manifests)
+build/
+*.part
+
+# Local ONNX / VAD models (large binaries)
+models/sensevoice/*.onnx
+models/sensevoice/*.bin
+models/sensevoice/*.txt
+models/silero_vad.onnx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Electron
+node_modules/
+dist/
+out/
+
+# OS
+.DS_Store
+Thumbs.db

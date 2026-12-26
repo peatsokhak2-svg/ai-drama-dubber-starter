@@ -1,0 +1,86 @@
+{
+  "project": {
+    "name": "AI Drama Dubber Starter",
+    "inspired_by": "M4U DUBBING Pro",
+    "build_dir": "./build",
+    "glossary_path": "./series_glossary.json"
+  },
+  "asr": {
+    "mode": "auto",
+    "local_model_dir": "./models/sensevoice",
+    "silero_vad_model": "./models/silero_vad.onnx",
+    "vad_window_size": 512,
+    "vad_threshold": 0.5,
+    "vad_min_silence_duration": 0.35,
+    "vad_min_speech_duration": 0.25,
+    "sample_rate": 16000,
+    "cloud_provider": "groq",
+    "cloud_model": "whisper-large-v3-turbo",
+    "language": "zh",
+    "fallback_to_cloud": true,
+    "prefer_cuda": true
+  },
+  "translate": {
+    "provider": "gemini",
+    "model": "gemini-2.5-flash",
+    "source_lang": "zh",
+    "target_lang": "km",
+    "chunk_size": 25,
+    "max_workers": 4,
+    "repair_batch_size": 10,
+    "repair_context_lines": 2,
+    "max_repair_rounds": 3,
+    "temperature": 0.2
+  },
+  "tts": {
+    "provider": "edge",
+    "default_voice": "km-KH-PisethNeural",
+    "male_voice": "km-KH-PisethNeural",
+    "female_voice": "km-KH-SreymomNeural",
+    "gemini_voice": "Puck",
+    "rate": "+10%",
+    "pitch": "+0Hz",
+    "max_workers": 4,
+    "max_retries": 5,
+    "base_backoff_sec": 1.0,
+    "max_atempo": 1.6,
+    "pcm_sample_rate": 44100,
+    "pcm_channels": 2,
+    "pcm_sample_width": 2
+  },
+  "ffmpeg": {
+    "encoder_priority": ["h264_nvenc", "h264_qsv", "h264_amf", "libx264"],
+    "output_width": 1080,
+    "output_height": 1920,
+    "aspect_ratio": "9:16",
+    "video_bitrate": "8000k",
+    "audio_bitrate": "192k",
+    "pix_fmt": "yuv420p",
+    "colorspace": "bt709",
+    "bg_volume": 0.18,
+    "vo_volume": 1.0,
+    "ducking": {
+      "threshold": 0.03,
+      "ratio": 8,
+      "attack": 20,
+      "release": 250
+    },
+    "faststart": true,
+    "burn_subtitles": false,
+    "subtitle_style": {
+      "preset": "m4u_drama",
+      "font_name": "Khmer OS Battambang",
+      "font_size": 58,
+      "primary_color": "#FFFFFF",
+      "outline_color": "#090D1A",
+      "back_color": "#000000",
+      "back_opacity": 0.55,
+      "bold": true,
+      "border_style": 1,
+      "outline": 4.5,
+      "shadow": 2.5,
+      "alignment": 2,
+      "margin_v": 240
+    }
+  }
+}

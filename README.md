@@ -1,0 +1,89 @@
+# AI Drama Dubber Starter (លំនាំស្ថាបត្យកម្ម M4U DUBBING Pro)
+
+កម្មវិធីបកប្រែ និងបញ្ចូលសំឡេងរឿង AI លើ PC ផ្ទាល់ខ្លួន ដែលមាន **Desktop Shell (Dual Layer)** និង **4 Modular Engines** ពេញលេញ។
+
+## ស្ថាបត្យកម្ម (Architecture)
+
+```text
+ai_drama_dubber_starter/
+├── .env                     # ទុកក្នុង .gitignore! (API keys)
+├── config.json              # ASR / Translate / TTS / FFmpeg config
+├── series_glossary.json     # ឈ្មោះតួអង្គ ភេទ តួនាទី និងច្បាប់សព្វនាម (Inject គ្រប់ភាគ!)
+├── pipeline/                # 4 Modular Engines (01..04 + edge_tts_pipeline + orchestrator)
+│   ├── 01_transcribe.py     # Step 1A/1B: FFmpeg 16kHz + Silero VAD + SenseVoice ONNX / Groq Whisper
+│   ├── 02_translate.py      # Step 2A/2B: Zero-Drift timecode_map[id] + ThreadPool(4) + 4-Layer Khmer Gate
+│   ├── edge_tts_pipeline.py # Step 3A/3B: Edge-TTS Queue (1-6), Backoff+Jitter, .part->.wav, atempo 1.6x, 44.1kHz PCM
+│   ├── 03_tts.py            # Step 3 CLI Entrypoint (Piseth / Sreymom / Gemini TTS)
+│   ├── 04_render.py         # Step 4: HW Probe (nvenc->qsv->amf->x264) + 9:16 setsar=1 + Sidechain Ducking
+│   ├── khmer_gate.py        # Strict 4-Layer Khmer Validation Gate + Tens Auto-Fix
+│   ├── srt_utils.py         # Zero-Drift SRT parser & rebuilder
+│   └── orchestrator.py      # End-to-End 4-Engine runner
+├── electron/                # Desktop Shell Layer 1: Electron Main Process (main.js)
+├── ui/
+│   └── companion_editor.py  # Desktop Shell Layer 2: Companion Editor UI (PySide6)
+├── models/                  # SenseVoice ONNX + Silero VAD models
+├── build/                   # Output wav, srt, mp4, manifests
+└── run_demo.py              # Offline Self-Test & py_compile check
+```
+
+## លក្ខណៈពិសេសនៃ 4 Modular Engines
+
+1. **Step 1 — Transcribe (`ASR → SRT`)**:
+   - **FFmpeg Audio Extract**: `-vn -ac 1 -ar 16000 -acodec pcm_s16le`
+   - **Silero VAD Gate** (`WINDOW_SIZE=512`): កាត់ចាប់តែផ្នែកនិយាយពិត លុបភាពស្ងាត់ & noise
+   - **SenseVoice-Small (ONNX)** (`sherpa-onnx`): CPU (`model.int8.onnx`) / GPU (`fp32 CUDA`) ជាមួយ **Auto CUDA Fallback**
+   - **Smart Auto Mode**: `LOCAL FIRST → FALLBACK CLOUD (Groq whisper-large-v3-turbo ~30x) → .SRT ✓`
+
+2. **Step 2 — Translate + Glossary + Khmer Gate**:
+   - **In-Memory `timecode_map[id]`**: ផ្ញើតែ `[{"id": 1, "text": "..."}]` ទៅ AI → **Zero Drift!**
+   - **`series_glossary.json`**: Inject ឈ្មោះតួអង្គ និងច្បាប់សព្វនាម (ឧ. `កូនចៅ → ថៅកែ: «ខ្ញុំ / ថៅកែ» (ហាម «អញ»!)`) គ្រប់ភាគ
+   - **`ThreadPoolExecutor(max_workers=4)`** · `chunk_size=25` · លុប `<thought>/<think>` + trailing comma
+   - **Strict 4-Layer Khmer Validation Gate**:
+     1. មានអក្សរខ្មែរ Unicode (`U+1780-17FF`)
+     2. ហាមអក្សរថៃដាច់ខាត (`U+0E00-0E7F`)
+     3. គ្មានចិនសេសសល់ (`U+4E00-9FFF`)
+     4. Auto-Fix លេខចម្លងមាត់ (ឧ. `បីសិបលាន` → `សាមសិបលាន ✓`)
+   - **Repair Loop**: `≤ 10 lines/req + context 1–2 ឃ្លា`
+
+3. **Step 3 — Microsoft Edge-TTS (FREE) + Sample-Accurate PCM**:
+   - **0 API KEY · No 10/day Limit!**: `km-KH-PisethNeural` (ប្រុស), `km-KH-SreymomNeural` (ស្រី), ឬជម្រើសបន្ថែម `Gemini TTS`
+   - **Production Queue (`edge_tts_pipeline.py`)**: Bounded Worker Pool (`1–6 workers`), Exponential Backoff + Jitter (`429 safe`), Atomic `.part → .wav` + JSON Manifest (`RESUME ✓`)
+   - **Duration Fit (`atempo`, `MAX 1.6x`)** + **Sample-Accurate PCM (`44.1 kHz 16-bit Stereo`)**
+
+4. **Step 4 — FFmpeg Render & Sidechain Ducking**:
+   - **Auto Encoder Probe**: `h264_nvenc → h264_qsv → h264_amf → libx264`
+   - **Vertical 9:16 Full Screen**: `setsar=1` ពេញអេក្រង់ `1080x1920` គ្មាន blur bar!
+   - **Khmer ASS Subtitle Burn-In Presets** (`pipeline/subtitle_styler.py`):
+     - `m4u_drama`: Bold White + Thick Outline & Drop Shadow (`MarginV=240`)
+     - `neon_amber`: Golden Amber highlight + Deep Navy Outline
+     - `tiktok_box`: White text inside semi-transparent dark box (`BorderStyle=3`)
+     - `cinema_clean`: Clean lower-third cinema style
+   - **Sidechain Ducking**: Track 1 Original BG Audio (`18% DUCK`) + Track 2 Khmer VO (`100%`) ដោយប្រើ `sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250`
+   - **Export `.mp4`**: `9:16 · bt709 · H.264 8000k · yuv420p · AAC 192k · +faststart`
+
+## របៀបតំឡើង និងដំណើរការ (Quick Start)
+
+```bash
+# 1. តំឡើង Python dependencies
+pip install -r requirements.txt
+
+# 2. ទាញយក Model SenseVoice-Small ONNX + Silero VAD ស្វ័យប្រវត្តិ (Offline ASR 100% FREE)
+python3 scripts/download_models.py
+
+# 3. សាកល្បង Self-Test Demo (មិនចាំបាច់មាន API Key)
+python3 run_demo.py
+
+# 4. ដំណើរការ Full 4-Engine Pipeline លើវីដេអូរឿង (មានជម្រើសដុត Subtitle ខ្មែរ)
+python3 -m pipeline.orchestrator path/to/episode01.mp4 \
+  --asr-mode auto \
+  --voice Piseth \
+  --burn-subtitles \
+  --subtitle-preset m4u_drama
+
+# 5. បើក Companion Editor UI (PySide6)
+python3 ui/companion_editor.py build/episode01.km.srt
+
+# 6. បើក Electron Desktop Shell
+npm install
+npm start
+```

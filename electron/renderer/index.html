@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Drama Dubber Pro — M4U Architecture</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero-header">
+      <div>
+        <div class="eyebrow">// DESKTOP SHELL (DUAL LAYER) · M4U DUBBING PRO ARCHITECTURE</div>
+        <h1>Tool បកប្រែ និងបញ្ចូលសំឡេងរឿង <span class="accent-amber">AI</span></h1>
+      </div>
+      <div class="header-actions">
+        <button id="btnDownloadModels" class="btn btn-outline">⬇ Download SenseVoice + VAD</button>
+        <button id="btnLaunchEditor" class="btn btn-violet">🎨 Companion Editor (PySide6)</button>
+        <button id="btnRunDemo" class="btn btn-emerald">✓ Self-Test</button>
+      </div>
+    </header>
+
+    <section class="panel input-panel">
+      <div class="panel-label">// SOURCE MEDIA &amp; ENGINE OPTIONS</div>
+      <div class="form-row">
+        <input id="inputMediaPath" type="text" placeholder="ជ្រើសរើសវីដេអូរឿង (.mp4 / .mkv) ឬឯកសារ .srt..." />
+        <button id="btnBrowse" class="btn btn-outline">ជ្រើសរើសឯកសារ</button>
+      </div>
+
+      <div class="options-grid">
+        <div class="field">
+          <label>ASR Mode (Step 1)</label>
+          <select id="asrMode">
+            <option value="auto" selected>Smart Auto (Local SenseVoice → Groq Cloud)</option>
+            <option value="local">Local Offline (SenseVoice + Silero VAD)</option>
+            <option value="cloud">Cloud API (Groq Whisper ~30x)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>TTS Provider &amp; Voice (Step 3)</label>
+          <select id="ttsVoice">
+            <option value="edge:km-KH-PisethNeural" selected>Edge-TTS · Piseth (ប្រុស · FREE)</option>
+            <option value="edge:km-KH-SreymomNeural">Edge-TTS · Sreymom (ស្រី · FREE)</option>
+            <option value="gemini:Puck">Gemini TTS · Puck (ជម្រើសបន្ថែម)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Khmer Subtitle Burn-In (Step 4)</label>
+          <select id="subtitleBurnMode">
+            <option value="off" selected>Off (Audio Dubbing Only)</option>
+            <option value="m4u_drama">Burn-In · M4U Drama (Bold White + Outline)</option>
+            <option value="neon_amber">Burn-In · Neon Amber (Gold Highlight)</option>
+            <option value="tiktok_box">Burn-In · TikTok Box (Dark Pill BG)</option>
+            <option value="cinema_clean">Burn-In · Cinema Clean (Minimal)</option>
+          </select>
+        </div>
+
+        <div class="field action-field">
+          <button id="btnRunFull" class="btn btn-primary">⚡ Run Full 4-Engine</button>
+          <button id="btnCancel" class="btn btn-danger" disabled>Stop</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel engines-panel">
+      <div class="panel-label">// 4 MODULAR ENGINES</div>
+      <div class="engine-list">
+        <div class="engine-card" data-stage="asr">
+          <div class="engine-top">
+            <div>
+              <strong>1. Transcribe (ASR → SRT)</strong>
+              <p class="engine-sub">FFmpeg 16kHz PCM · Silero VAD (WINDOW_SIZE=512) · SenseVoice ONNX / Groq Whisper</p>
+            </div>
+            <div class="engine-right">
+              <span class="pill pill-emerald">16kHz</span>
+              <button class="btn-mini" data-run-stage="asr">Run</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="prog-asr"></div></div>
+        </div>
+
+        <div class="engine-card" data-stage="translate">
+          <div class="engine-top">
+            <div>
+              <strong>2. Translate + Glossary + Khmer Gate</strong>
+              <p class="engine-sub">Zero-Drift timecode_map[id] · ThreadPool(4) · 4-Layer Khmer Gate + Tens Auto-Fix</p>
+            </div>
+            <div class="engine-right">
+              <span class="pill pill-violet">JSON</span>
+              <button class="btn-mini" data-run-stage="translate">Run</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="prog-translate"></div></div>
+        </div>
+
+        <div class="engine-card" data-stage="tts">
+          <div class="engine-top">
+            <div>
+              <strong>3. Edge-TTS (FREE) + Sample-Accurate PCM</strong>
+              <p class="engine-sub">Bounded Queue (1-6) · Backoff+Jitter · Atomic .part→.wav · atempo (MAX 1.6x) · 44.1kHz Stereo</p>
+            </div>
+            <div class="engine-right">
+              <span class="pill pill-amber">Piseth</span>
+              <button class="btn-mini" data-run-stage="tts">Run</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="prog-tts"></div></div>
+        </div>
+
+        <div class="engine-card" data-stage="render">
+          <div class="engine-top">
+            <div>
+              <strong>4. FFmpeg Render + Sidechain Ducking</strong>
+              <p class="engine-sub">Probe nvenc→qsv→amf→x264 · 9:16 setsar=1 · BG 18% Duck · H.264 8000k bt709 + AAC 192k</p>
+            </div>
+            <div class="engine-right">
+              <span class="pill pill-emerald">9:16</span>
+              <button class="btn-mini" data-run-stage="render">Run</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="prog-render"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel log-panel">
+      <div class="panel-label">// LIVE EXECUTION LOG &amp; STATUS</div>
+      <pre id="consoleLog" class="console-log">Ready. Select a drama video (.mp4) or click "Run Self-Test Demo" to verify all engines.</pre>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

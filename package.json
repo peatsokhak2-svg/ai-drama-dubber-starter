@@ -1,0 +1,15 @@
+{
+  "name": "ai-drama-dubber-starter",
+  "version": "1.0.0",
+  "description": "AI Drama Dubber PC Tool — Dual-Layer Desktop Shell (Electron + PySide6) & 4 Modular Engines",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo": "python3 run_demo.py",
+    "editor": "python3 ui/companion_editor.py",
+    "download-models": "python3 scripts/download_models.py"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}

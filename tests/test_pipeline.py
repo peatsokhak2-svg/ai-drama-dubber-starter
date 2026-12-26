@@ -1,0 +1,166 @@
+"""Unit tests for AI Drama Dubber Starter pipeline engines."""
+
+from __future__ import annotations
+
+import importlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from pipeline.edge_tts_pipeline import (
+    TTSLineJob,
+    TTSManifest,
+    build_atempo_filter_chain,
+    compute_atempo_factor,
+    resolve_voice_name,
+)
+from pipeline.khmer_gate import auto_fix_khmer_tens, clean_llm_json_text, validate_khmer_line
+from pipeline.srt_utils import parse_srt, rebuild_srt_zero_drift, seconds_to_timecode, timecode_to_seconds
+from pipeline.subtitle_styler import (
+    SUBTITLE_PRESETS,
+    build_ass_content,
+    hex_to_ass_color,
+    resolve_subtitle_style,
+    seconds_to_ass_time,
+    srt_to_styled_ass,
+)
+from scripts.download_models import (
+    SENSEVOICE_ARCHIVE_URL,
+    SILERO_VAD_URL,
+    get_models_status,
+    is_sensevoice_installed,
+)
+
+mod_render = importlib.import_module("pipeline.04_render")
+
+
+class TestSRTZeroDrift(unittest.TestCase):
+    def test_timecode_roundtrip(self) -> None:
+        tc = "01:02:03,456"
+        self.assertAlmostEqual(timecode_to_seconds(tc), 3723.456, places=3)
+        self.assertEqual(seconds_to_timecode(3723.456), tc)
+
+    def test_zero_drift_rebuild_ignores_missing_tc_in_ai_output(self) -> None:
+        srt = "1\n00:00:00,500 --> 00:00:02,250\n你好\n\n2\n00:00:03,000 --> 00:00:05,100\n谢谢\n"
+        items, tc_map = parse_srt(srt)
+        self.assertEqual(len(items), 2)
+        rebuilt = rebuild_srt_zero_drift(
+            [{"id": 1, "text": "សួស្តី"}, {"id": 2, "text": "អរគុណ"}],
+            tc_map,
+        )
+        _, tc_map_after = parse_srt(rebuilt)
+        self.assertEqual(tc_map, tc_map_after)
+
+
+class TestKhmerValidationGate(unittest.TestCase):
+    def test_tens_calque_all_cases_and_longest_first(self) -> None:
+        cases = {
+            "បីសិបលាន": "សាមសិបលាន",
+            "បួនសិប": "សែសិប",
+            "ប្រាំសិប": "ហាសិប",
+            "ប្រាំមួយសិប": "ហុកសិប",
+            "ប្រាំពីរសិប": "ចិតសិប",
+            "ប្រាំបីសិប": "ប៉ែតសិប",
+            "ប្រាំបួនសិប": "កៅសិប",
+            "ពីរសិប": "ម្ភៃ",
+            "មួយសិប": "ដប់",
+        }
+        for wrong, expected in cases.items():
+            fixed, fixes = auto_fix_khmer_tens(wrong)
+            self.assertEqual(fixed, expected, f"Failed for {wrong}")
+            self.assertTrue(len(fixes) >= 1)
+
+    def test_4_layer_gate(self) -> None:
+        self.assertTrue(validate_khmer_line("សួស្តី ថៅកែ ចិន").valid)
+        self.assertFalse(validate_khmer_line("English only").valid)
+        self.assertFalse(validate_khmer_line("សួស្តី ครับ").valid)
+        self.assertFalse(validate_khmer_line("សួស្តី 老板").valid)
+
+    def test_clean_llm_json_thought_and_trailing_comma(self) -> None:
+        raw = "<thought>internal</thought>\n```json\n[{\"id\": 1, \"text\": \"សួស្តី\",},]\n```"
+        cleaned = clean_llm_json_text(raw)
+        self.assertEqual(cleaned, '[{"id": 1, "text": "សួស្តី"}]')
+
+
+class TestEdgeTTSAndRender(unittest.TestCase):
+    def test_voice_resolution_and_atempo(self) -> None:
+        self.assertEqual(resolve_voice_name("Piseth"), "km-KH-PisethNeural")
+        self.assertEqual(resolve_voice_name("Sreymom"), "km-KH-SreymomNeural")
+        self.assertEqual(compute_atempo_factor(3.10, 2.50), 1.24)
+        self.assertEqual(compute_atempo_factor(6.00, 2.50), 1.6)
+        self.assertEqual(build_atempo_filter_chain(1.24), "atempo=1.2400")
+        self.assertEqual(build_atempo_filter_chain(1.0), "anull")
+
+    def test_manifest_atomic_resume(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            wav_file = tmp_dir / "line_0001.wav"
+            wav_file.write_bytes(b"RIFF" + b"\x00" * 64)
+            manifest = TTSManifest(tmp_dir / "tts_manifest.json")
+            job = TTSLineJob(id=1, text="សួស្តី", start_sec=0.0, end_sec=2.0, voice="km-KH-PisethNeural")
+            manifest.record(1, {"status": "done", "cache_key": job.cache_key, "wav_path": str(wav_file)})
+
+            reloaded = TTSManifest(tmp_dir / "tts_manifest.json")
+            self.assertEqual(reloaded.is_completed(1, job.cache_key), wav_file)
+
+    def test_render_filter_graph(self) -> None:
+        fc = mod_render.build_filter_complex(
+            {
+                "output_width": 1080,
+                "output_height": 1920,
+                "bg_volume": 0.18,
+                "vo_volume": 1.0,
+                "ducking": {"threshold": 0.03, "ratio": 8, "attack": 20, "release": 250},
+            }
+        )
+        self.assertIn("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1", fc)
+        self.assertIn("volume=0.18", fc)
+        self.assertIn("sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250", fc)
+
+
+class TestSubtitleStylerAndDownloader(unittest.TestCase):
+    def test_hex_to_ass_color_and_timestamps(self) -> None:
+        self.assertEqual(hex_to_ass_color("#FFFFFF", opacity=1.0), "&H00FFFFFF")
+        self.assertEqual(hex_to_ass_color("#FBBF24", opacity=1.0), "&H0024BFFB")
+        self.assertEqual(seconds_to_ass_time(61.25), "0:01:01.25")
+
+    def test_ass_presets_and_burn_in_filter(self) -> None:
+        self.assertSetEqual(set(SUBTITLE_PRESETS.keys()), {"m4u_drama", "neon_amber", "tiktok_box", "cinema_clean"})
+        srt_text = "1\n00:00:01,000 --> 00:00:03,500\nថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!\n"
+        items, _ = parse_srt(srt_text)
+        style = resolve_subtitle_style("tiktok_box")
+        ass_str = build_ass_content(items, style)
+        self.assertIn("PlayResX: 1080", ass_str)
+        self.assertIn("PlayResY: 1920", ass_str)
+        self.assertIn("BorderStyle", ass_str)
+        self.assertIn("Dialogue: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,ថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!", ass_str)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            srt_file = tmp_dir / "ep01.km.srt"
+            srt_file.write_text(srt_text, encoding="utf-8")
+            ass_file = srt_to_styled_ass(srt_file, preset="neon_amber")
+            self.assertTrue(ass_file.exists())
+
+            fc = mod_render.build_filter_complex(
+                {"output_width": 1080, "output_height": 1920, "burn_subtitles": True},
+                subtitle_path=ass_file,
+            )
+            self.assertIn("setsar=1,ass='", fc)
+
+    def test_model_downloader_status_and_urls(self) -> None:
+        self.assertIn("sherpa-onnx-sense-voice", SENSEVOICE_ARCHIVE_URL)
+        self.assertTrue(SILERO_VAD_URL.endswith("silero_vad.onnx"))
+        status = get_models_status()
+        self.assertIn("sensevoice_installed", status)
+        self.assertIn("silero_vad_installed", status)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self.assertFalse(is_sensevoice_installed(d))
+            (d / "tokens.txt").write_text("a 0\n", encoding="utf-8")
+            (d / "model.int8.onnx").write_bytes(b"onnx")
+            self.assertTrue(is_sensevoice_installed(d))
+
+
+if __name__ == "__main__":
+    unittest.main()
