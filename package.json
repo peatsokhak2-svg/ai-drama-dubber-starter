@@ -4,6 +4,8 @@
   "description": "AI Drama Dubber PC Tool — Dual-Layer Desktop Shell (Electron + PySide6) & 4 Modular Engines",
   "main": "electron/main.js",
   "scripts": {
+    "tauri:dev": "npm --prefix capcut-tauri run tauri:dev",
+    "tauri:build": "npm --prefix capcut-tauri run tauri:build",
     "start": "electron .",
     "studio": "python3 server/studio_api.py --port 8765",
     "demo": "python3 run_demo.py",

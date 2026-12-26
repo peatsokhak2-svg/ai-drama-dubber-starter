@@ -21,6 +21,40 @@ export async function pickNativeFolders(): Promise<string[]> {
   return Array.isArray(res) ? res : [res];
 }
 
+export async function pickNativeVideoFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const res = await open({
+    multiple: false,
+    title: "Select Drama Video (.mp4 / .mkv / .mov)",
+    filters: [{ name: "Video Files", extensions: ["mp4", "mkv", "mov", "avi", "webm"] }],
+  });
+  if (!res) return null;
+  return Array.isArray(res) ? res[0] ?? null : res;
+}
+
+export interface ModelsStatusInfo {
+  sensevoice_installed: boolean;
+  silero_vad_installed: boolean;
+  has_int8_cpu_model: boolean;
+  has_fp32_cuda_model: boolean;
+}
+
+export async function checkModelsStatusBridge(): Promise<ModelsStatusInfo | null> {
+  if (isTauriRuntime()) {
+    return invoke<ModelsStatusInfo>("check_models_status");
+  }
+  try {
+    const resp = await fetch("/api/bootstrap");
+    if (resp.ok) {
+      const data = await resp.json();
+      return data.models ?? null;
+    }
+  } catch {
+    // standalone fallback
+  }
+  return null;
+}
+
 export async function loadStudioConfigTauri(): Promise<{ glossary?: SeriesGlossary } | null> {
   if (!isTauriRuntime()) return null;
   return invoke<{ glossary?: SeriesGlossary }>("load_studio_config");

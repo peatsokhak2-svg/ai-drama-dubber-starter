@@ -1,16 +1,17 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { Download, FolderUp, Save, Sparkles, Upload, FolderKanban, BookOpen, Clapperboard } from "lucide-react";
+import { Clapperboard, Download, FolderKanban, FolderUp, Save, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import type { LeftTabKey } from "@/lib/types";
+
+export type WorkspaceMode = "aidrama" | "editor" | "batch";
 
 interface TopBarProps {
   projectName: string;
   onProjectNameChange: (name: string) => void;
-  activeTab: LeftTabKey;
-  onSelectTab: (tab: LeftTabKey) => void;
+  workspaceMode: WorkspaceMode;
+  onSelectWorkspace: (mode: WorkspaceMode) => void;
   runtimeLabel: string;
   onImportVideo: () => void;
   onDownloadModels: () => void;
@@ -18,18 +19,17 @@ interface TopBarProps {
   onOpenExport: () => void;
 }
 
-const MODES: { id: LeftTabKey; label: string; icon: React.ReactNode }[] = [
-  { id: "media", label: "Editor", icon: <Clapperboard className="h-3.5 w-3.5" /> },
-  { id: "aidrama", label: "AI Drama", icon: <Sparkles className="h-3.5 w-3.5" /> },
+const MODES: { id: WorkspaceMode; label: string; icon: React.ReactNode }[] = [
+  { id: "aidrama", label: "AI Drama Pro", icon: <Sparkles className="h-3.5 w-3.5" /> },
+  { id: "editor", label: "CapCut Editor", icon: <Clapperboard className="h-3.5 w-3.5" /> },
   { id: "batch", label: "Batch Folders", icon: <FolderKanban className="h-3.5 w-3.5" /> },
-  { id: "glossary", label: "Glossary", icon: <BookOpen className="h-3.5 w-3.5" /> },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
   projectName,
   onProjectNameChange,
-  activeTab,
-  onSelectTab,
+  workspaceMode,
+  onSelectWorkspace,
   runtimeLabel,
   onImportVideo,
   onDownloadModels,
@@ -40,11 +40,11 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-capcut-bg1 px-3">
       <div className="flex items-center gap-2.5">
         <div className="flex items-center gap-2 font-extrabold tracking-tight text-sm">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-capcut-cyan to-emerald-400 text-[#051015] shadow-[0_0_12px_rgba(0,212,255,0.4)]">
-            <span className="text-xs font-black">C</span>
+          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-emerald-400 via-capcut-cyan to-violet-500 text-[#051015] shadow-[0_0_12px_rgba(0,212,255,0.4)]">
+            <span className="text-xs font-black">AI</span>
           </div>
           <span>
-            CapCut <span className="text-capcut-cyan">×</span> AI Drama
+            AI Drama <span className="text-capcut-cyan">×</span> CapCut
           </span>
         </div>
 
@@ -70,18 +70,18 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Animated Framer Motion Workspace Switcher */}
       <div className="flex items-center rounded-lg border border-border bg-capcut-bg0 p-0.5">
         {MODES.map((m) => {
-          const isActive = activeTab === m.id;
+          const isActive = workspaceMode === m.id;
           return (
             <button
               key={m.id}
-              onClick={() => onSelectTab(m.id)}
-              className="relative flex items-center gap-1.5 rounded-md px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer"
+              onClick={() => onSelectWorkspace(m.id)}
+              className="relative flex items-center gap-1.5 rounded-md px-3.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer"
             >
               {isActive && (
                 <motion.span
-                  layoutId="topbar-mode-pill"
+                  layoutId="topbar-workspace-pill"
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                  className="absolute inset-0 rounded-md bg-capcut-bg3 border border-border"
+                  className="absolute inset-0 rounded-md border border-border bg-capcut-bg3"
                 />
               )}
               <span className={`relative z-10 flex items-center gap-1.5 ${isActive ? "text-capcut-cyan" : "text-muted-foreground hover:text-foreground"}`}>
