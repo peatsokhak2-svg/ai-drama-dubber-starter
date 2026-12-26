@@ -39,7 +39,8 @@
       <div class="topbar-center">
         <div class="mode-switch">
           <button class="mode-btn active" data-focus-tab="media">Editor</button>
-          <button class="mode-btn" data-focus-tab="aidrama">⚡ AI Drama 4-Engine</button>
+          <button class="mode-btn" data-focus-tab="aidrama">⚡ AI Drama</button>
+          <button class="mode-btn" data-focus-tab="batch">📁 Batch Folders</button>
           <button class="mode-btn" data-focus-tab="glossary">📖 Glossary</button>
         </div>
       </div>
@@ -55,16 +56,17 @@
     <main class="workspace-upper">
       <!-- LEFT PANE: CAPCUT TOOL LIBRARY -->
       <aside class="pane pane-left">
-        <nav class="left-tabs" id="leftTabs">
+        <nav class="left-tabs left-tabs-10" id="leftTabs">
           <button class="ltab active" data-tab="media"><span class="ico">🎬</span><span>Media</span></button>
-          <button class="ltab" data-tab="aidrama"><span class="ico">🤖</span><span>AI Drama</span></button>
+          <button class="ltab" data-tab="aidrama"><span class="ico">🤖</span><span>AI</span></button>
+          <button class="ltab" data-tab="batch"><span class="ico">📁</span><span>Batch</span></button>
           <button class="ltab" data-tab="audio"><span class="ico">🎵</span><span>Audio</span></button>
           <button class="ltab" data-tab="text"><span class="ico">𝐓</span><span>Text</span></button>
-          <button class="ltab" data-tab="stickers"><span class="ico">✨</span><span>Stickers</span></button>
-          <button class="ltab" data-tab="effects"><span class="ico">⚡</span><span>Effects</span></button>
+          <button class="ltab" data-tab="stickers"><span class="ico">✨</span><span>Stick</span></button>
+          <button class="ltab" data-tab="effects"><span class="ico">⚡</span><span>FX</span></button>
           <button class="ltab" data-tab="transitions"><span class="ico">🔀</span><span>Trans</span></button>
-          <button class="ltab" data-tab="filters"><span class="ico">🎨</span><span>Filters</span></button>
-          <button class="ltab" data-tab="glossary"><span class="ico">📖</span><span>Glossary</span></button>
+          <button class="ltab" data-tab="filters"><span class="ico">🎨</span><span>LUT</span></button>
+          <button class="ltab" data-tab="glossary"><span class="ico">📖</span><span>Gloss</span></button>
         </nav>
 
         <div class="left-body">
@@ -89,7 +91,7 @@
           <div class="tab-view" id="view-aidrama">
             <div class="section-head">
               <span>M4U 4-Engine AI Dubbing</span>
-              <span class="mini-pill emerald">Zero-Drift</span>
+              <span class="mini-pill emerald">1-Click</span>
             </div>
 
             <div class="ai-control-card">
@@ -118,7 +120,7 @@
                   <option value="cinema_clean">Cinema Clean (Minimal)</option>
                 </select>
               </div>
-              <button class="btn-ai-primary" id="btnRunAutoDub">⚡ Auto-Dub Episode (4 Engines)</button>
+              <button class="btn-ai-primary" id="btnRunAutoDub">⚡ 1-Click Auto-Dub (ចាំយកវីដេអូ)</button>
             </div>
 
             <div class="engine-steps-list">
@@ -152,18 +154,77 @@
               </div>
             </div>
 
-            <div class="ai-log-box" id="aiLogBox">Ready · Select a drama clip & click Auto-Dub.</div>
+            <div class="ai-log-box" id="aiLogBox">Ready · Select a drama clip &amp; click 1-Click Auto-Dub.</div>
+          </div>
+
+          <!-- TAB: BATCH SINGLE / MULTI-FOLDER QUEUE -->
+          <div class="tab-view" id="view-batch">
+            <div class="section-head">
+              <span>Batch 1 / Multi-Folder</span>
+              <button class="btn-cyan-sm" id="btnPickBatchFolders">+ Add Folder(s)</button>
+              <input type="file" id="hiddenFolderInput" webkitdirectory directory multiple hidden />
+            </div>
+
+            <div class="batch-path-row">
+              <input type="text" id="batchFolderPathInput" placeholder="/path/to/Drama_Folder_A ..." />
+              <button class="btn-ghost-sm" id="btnAddBatchPath">Add</button>
+            </div>
+
+            <div class="batch-folders-list" id="batchFoldersList"></div>
+
+            <div class="ai-control-card">
+              <div class="field-row">
+                <label>Voice &amp; Subtitle Preset</label>
+                <div class="btn-row-2">
+                  <select id="batchVoice">
+                    <option value="edge:km-KH-PisethNeural" selected>Piseth (ប្រុស)</option>
+                    <option value="edge:km-KH-SreymomNeural">Sreymom (ស្រី)</option>
+                    <option value="gemini:Puck">Gemini Puck</option>
+                  </select>
+                  <select id="batchSubPreset">
+                    <option value="m4u_drama" selected>M4U Drama</option>
+                    <option value="neon_amber">Neon Amber</option>
+                    <option value="tiktok_box">TikTok Box</option>
+                    <option value="cinema_clean">Cinema Clean</option>
+                    <option value="off">No Burn-In</option>
+                  </select>
+                </div>
+              </div>
+              <label class="toggle-row">
+                <input type="checkbox" id="batchSkipDone" checked />
+                <span>Auto-Skip ភាគរួចហើយ (RESUME ✓)</span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" id="batchRecursive" />
+                <span>Scan Subfolders (Recursive)</span>
+              </label>
+              <div class="batch-action-row">
+                <button class="btn-ai-primary" id="btnStartBatch">🚀 1-Click Start Batch</button>
+                <button class="btn-ghost-sm" id="btnStopBatch" disabled>Stop</button>
+              </div>
+            </div>
+
+            <div class="batch-progress-box">
+              <div class="batch-prog-head">
+                <span id="batchProgLabel">Queue Ready · 0 / 0</span>
+                <strong id="batchProgPct">0%</strong>
+              </div>
+              <div class="estep-bar"><div id="bar-batch"></div></div>
+            </div>
+
+            <div class="batch-queue-list" id="batchQueueList"></div>
           </div>
 
           <!-- TAB: AUDIO -->
           <div class="tab-view" id="view-audio">
             <div class="section-head">
-              <span>Audio &amp; Sidechain Ducking</span>
-              <span class="mini-pill amber">44.1kHz PCM</span>
+              <span>Audio &amp; Dual-Track Preview</span>
+              <button class="btn-cyan-sm" id="btnLoadVoWav">+ VO .WAV</button>
+              <input type="file" id="hiddenVoWavInput" accept="audio/*" hidden />
             </div>
             <div class="duck-summary-card">
               <div class="duck-row"><span>Track 1 · Original BG</span><strong id="lblBgDuckPct">18% DUCK</strong></div>
-              <div class="duck-row"><span>Track 2 · Khmer VO</span><strong class="txt-emerald">100%</strong></div>
+              <div class="duck-row"><span>Track 2 · Khmer VO</span><strong class="txt-emerald" id="lblVoWavName">WebAudio Ready</strong></div>
               <code class="filter-code" id="lblDuckFilter">sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250</code>
             </div>
             <div class="preset-list" id="audioPresetList">
@@ -289,7 +350,8 @@
 
         <div class="player-stage">
           <div class="viewport-frame ratio-9-16" id="viewportFrame">
-            <video id="sourceVideoEl" playsinline muted hidden></video>
+            <video id="sourceVideoEl" playsinline crossorigin="anonymous" hidden></video>
+            <audio id="voAudioEl" preload="auto" crossorigin="anonymous" hidden></audio>
             <canvas id="previewCanvas" width="540" height="960"></canvas>
             <!-- TikTok / Reels 9:16 Safe Zone Guide -->
             <div class="safe-zone-overlay hidden" id="safeZoneOverlay">

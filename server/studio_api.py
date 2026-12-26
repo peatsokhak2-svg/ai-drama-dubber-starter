@@ -23,12 +23,13 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from pipeline.batch_runner import run_batch_folders, scan_folders
 from pipeline.config_loader import load_config, load_glossary, resolve_project_path
 from pipeline.khmer_gate import validate_khmer_line
 from pipeline.srt_utils import SubtitleItem, parse_srt_file, seconds_to_timecode
@@ -53,6 +54,7 @@ CONFIG_PATH = PROJECT_ROOT / "config.json"
 GLOSSARY_PATH = PROJECT_ROOT / "series_glossary.json"
 
 JOBS: Dict[str, Dict[str, Any]] = {}
+JOB_CANCEL_EVENTS: Dict[str, threading.Event] = {}
 JOBS_LOCK = threading.Lock()
 
 
@@ -69,6 +71,7 @@ def _create_job(kind: str) -> str:
             "error": None,
             "created_at": time.time(),
         }
+        JOB_CANCEL_EVENTS[job_id] = threading.Event()
     return job_id
 
 
@@ -80,6 +83,41 @@ def _update_job(job_id: str, **fields: Any) -> None:
 
 def _run_background_job(job_id: str, kind: str, payload: Dict[str, Any]) -> None:
     try:
+        if kind == "batch":
+            cancel_ev = JOB_CANCEL_EVENTS.get(job_id)
+
+            def _on_batch_progress(info: Dict[str, Any]) -> None:
+                cur = info.get("current") or {}
+                _update_job(
+                    job_id,
+                    percent=float(info.get("percent", 0.0)),
+                    message=f"[{cur.get('index', '?')}/{info['summary']['total_episodes']}] {cur.get('folder', '')}/{cur.get('filename', '')} ({cur.get('status', '')})",
+                    result=info["summary"],
+                )
+
+            summary = run_batch_folders(
+                folders=payload.get("folders") or [],
+                asr_mode=payload.get("asr_mode"),
+                tts_voice=payload.get("voice"),
+                tts_provider=payload.get("provider"),
+                burn_subtitles=payload.get("burn_subtitles"),
+                subtitle_preset=payload.get("subtitle_preset"),
+                recursive=bool(payload.get("recursive", False)),
+                skip_existing=bool(payload.get("skip_existing", True)),
+                stop_on_error=bool(payload.get("stop_on_error", False)),
+                cancel_event=cancel_ev,
+                progress_callback=_on_batch_progress,
+            )
+            final_status = "cancelled" if summary.get("cancelled") else "done"
+            _update_job(
+                job_id,
+                status=final_status,
+                percent=100.0,
+                message=f"Batch {final_status}: {summary['done']} done · {summary['skipped']} skipped · {summary['failed']} failed",
+                result=summary,
+            )
+            return
+
         if kind == "models":
             res = download_all_models(force=bool(payload.get("force", False)))
             _update_job(job_id, status="done", percent=100.0, message="Models ready!", result=res)
@@ -248,6 +286,41 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"projects": files})
             return
 
+        if path == "/api/media/stream":
+            qs = parse_qs(parsed.query)
+            raw_p = (qs.get("path") or [""])[0]
+            media_p = Path(raw_p).expanduser().resolve() if raw_p else None
+            if not media_p or not media_p.is_file():
+                self._send_json({"error": "Media file not found"}, status=HTTPStatus.NOT_FOUND)
+                return
+            ctype, _ = mimetypes.guess_type(str(media_p))
+            file_size = media_p.stat().st_size
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes="):
+                spec = range_hdr.replace("bytes=", "").split(",")[0]
+                start_s, _, end_s = spec.partition("-")
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else file_size - 1
+                end = min(end, file_size - 1)
+                length = max(0, end - start + 1)
+                self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                with media_p.open("rb") as fh:
+                    fh.seek(start)
+                    self.wfile.write(fh.read(length))
+            else:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(file_size))
+                self.end_headers()
+                self.wfile.write(media_p.read_bytes())
+            return
+
         # Serve static CapCut Studio UI files
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         file_path = (STUDIO_DIR / rel).resolve()
@@ -270,6 +343,33 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
         except Exception as err:
             self._send_json({"error": f"Invalid JSON: {err}"}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/batch/scan":
+            folders = body.get("folders") or []
+            res = scan_folders(folders=folders, recursive=bool(body.get("recursive", False)))
+            self._send_json(res)
+            return
+
+        if path == "/api/batch/run":
+            folders = body.get("folders") or []
+            if not folders:
+                self._send_json({"error": "No folders provided"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            job_id = _create_job("batch")
+            t = threading.Thread(target=_run_background_job, args=(job_id, "batch", body), daemon=True)
+            t.start()
+            self._send_json({"ok": True, "job_id": job_id})
+            return
+
+        if path.startswith("/api/batch/cancel/"):
+            job_id = path.split("/api/batch/cancel/", 1)[1].strip("/")
+            ev = JOB_CANCEL_EVENTS.get(job_id)
+            if ev:
+                ev.set()
+                self._send_json({"ok": True, "cancelled": job_id})
+                return
+            self._send_json({"error": "Job not found"}, status=HTTPStatus.NOT_FOUND)
             return
 
         if path == "/api/config":

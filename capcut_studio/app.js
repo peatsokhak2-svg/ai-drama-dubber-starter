@@ -102,16 +102,91 @@
       pronoun_rules: ["កូនចៅ → ថៅកែ: ប្រើ «ខ្ញុំ / ថៅកែ» (ហាមប្រើ «អញ» ដាច់ខាត!)"],
     },
     voWavPath: "build/Ep01_vo_44k1.wav",
+    voWavUrl: null,
+    batchFolders: [
+      {
+        folder: "./dramas/Drama_A_SecretContract",
+        name: "Drama_A_SecretContract",
+        hasCustomGlossary: true,
+        episodes: [
+          { folder: "Drama_A_SecretContract", filename: "Ep01.mp4", status: "pending" },
+          { folder: "Drama_A_SecretContract", filename: "Ep02.mp4", status: "pending" },
+          { folder: "Drama_A_SecretContract", filename: "Ep03.mp4", status: "pending" },
+        ],
+      },
+      {
+        folder: "./dramas/Drama_B_RoyalRevenge",
+        name: "Drama_B_RoyalRevenge",
+        hasCustomGlossary: false,
+        episodes: [
+          { folder: "Drama_B_RoyalRevenge", filename: "Ep01.mp4", status: "pending" },
+          { folder: "Drama_B_RoyalRevenge", filename: "Ep02.mp4", status: "pending" },
+        ],
+      },
+    ],
+    batchRunning: false,
+    batchJobId: null,
+    batchCancelFlag: false,
     undoStack: [],
     redoStack: [],
     backendMode: "standalone", // "electron" | "http" | "standalone"
   };
 
-  // ===================== DOM REFERENCES =====================
+  // ===================== DOM REFERENCES & WEBAUDIO DUAL-TRACK MIXER =====================
   const $ = (id) => document.getElementById(id);
   const canvas = $("previewCanvas");
   const ctx = canvas.getContext("2d");
   const sourceVideoEl = $("sourceVideoEl");
+  const voAudioEl = $("voAudioEl");
+
+  const audioEngine = {
+    ctx: null,
+    bgGain: null,
+    voGain: null,
+    initialized: false,
+  };
+
+  function ensureWebAudio() {
+    if (audioEngine.initialized) {
+      if (audioEngine.ctx?.state === "suspended") audioEngine.ctx.resume().catch(() => {});
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ac = new AudioCtx();
+      const bgSrc = ac.createMediaElementSource(sourceVideoEl);
+      const voSrc = ac.createMediaElementSource(voAudioEl);
+      const bgGain = ac.createGain();
+      const voGain = ac.createGain();
+      bgGain.gain.value = 0.85;
+      voGain.gain.value = state.voVolume;
+      bgSrc.connect(bgGain).connect(ac.destination);
+      voSrc.connect(voGain).connect(ac.destination);
+      audioEngine.ctx = ac;
+      audioEngine.bgGain = bgGain;
+      audioEngine.voGain = voGain;
+      audioEngine.initialized = true;
+    } catch (_) {
+      // Fallback gracefully to element.volume if WebAudio cannot attach
+    }
+  }
+
+  function applyRealTimeDuckingAudio(voActive) {
+    const bgDucked = voActive && state.ducking.enabled;
+    const targetBg = state.muted || state.trackMuted.bg ? 0.0 : bgDucked ? state.bgVolume : 0.85;
+    const targetVo = state.muted || state.trackMuted.vo ? 0.0 : Math.min(2.0, state.voVolume);
+
+    if (audioEngine.initialized && audioEngine.ctx && audioEngine.bgGain && audioEngine.voGain) {
+      const now = audioEngine.ctx.currentTime;
+      const tau = bgDucked ? Math.max(0.01, state.ducking.attack / 1000) : Math.max(0.05, state.ducking.release / 1000);
+      audioEngine.bgGain.gain.setTargetAtTime(targetBg, now, tau);
+      audioEngine.voGain.gain.setTargetAtTime(targetVo, now, 0.02);
+    } else {
+      sourceVideoEl.volume = Math.max(0, Math.min(1, targetBg));
+      voAudioEl.volume = Math.max(0, Math.min(1, targetVo));
+    }
+  }
 
   // ===================== HELPERS =====================
   function clipDuration(clip) {
@@ -729,6 +804,7 @@
     subEl.textContent = state.showSubtitles && !state.trackHidden.captions && activeCap ? activeCap.text : "";
 
     const voActive = Boolean(activeCap) && !state.trackMuted.vo;
+    applyRealTimeDuckingAudio(voActive);
     const voLevel = voActive ? (state.isPlaying ? 68 + Math.abs(Math.sin(state.playhead * 19)) * 28 : 74) : 6;
     const bgDucked = voActive && state.ducking.enabled;
     const bgLevel = state.trackMuted.bg ? 2 : bgDucked ? Math.round(state.bgVolume * 100) : 72;
@@ -744,7 +820,7 @@
     }
   }
 
-  // ===================== PLAYBACK LOOP =====================
+  // ===================== PLAYBACK LOOP (VIDEO + DUAL AUDIO SYNC) =====================
   let lastTick = 0;
   function playbackTick(ts) {
     if (!state.isPlaying) return;
@@ -762,11 +838,21 @@
     );
     if (activeClip?.url) {
       if (sourceVideoEl.src !== activeClip.url) sourceVideoEl.src = activeClip.url;
+      sourceVideoEl.playbackRate = activeClip.speed || 1.0;
       const targetT = activeClip.trimStart + (state.playhead - activeClip.start) * (activeClip.speed || 1);
       if (Math.abs(sourceVideoEl.currentTime - targetT) > 0.25) sourceVideoEl.currentTime = targetT;
       if (sourceVideoEl.paused) sourceVideoEl.play().catch(() => {});
     } else if (!sourceVideoEl.paused) {
       sourceVideoEl.pause();
+    }
+
+    // Sync real Khmer VO .wav track if loaded
+    if (state.voWavUrl) {
+      if (voAudioEl.src !== state.voWavUrl) voAudioEl.src = state.voWavUrl;
+      if (Math.abs(voAudioEl.currentTime - state.playhead) > 0.25) voAudioEl.currentTime = state.playhead;
+      if (voAudioEl.paused && state.playhead < (voAudioEl.duration || totalDuration())) {
+        voAudioEl.play().catch(() => {});
+      }
     }
 
     updatePlayheadUI();
@@ -775,13 +861,15 @@
   }
 
   function togglePlay() {
+    ensureWebAudio();
     state.isPlaying = !state.isPlaying;
     $("btnPlayPause").textContent = state.isPlaying ? "⏸" : "▶";
     if (state.isPlaying) {
       lastTick = 0;
       requestAnimationFrame(playbackTick);
-    } else if (!sourceVideoEl.paused) {
-      sourceVideoEl.pause();
+    } else {
+      if (!sourceVideoEl.paused) sourceVideoEl.pause();
+      if (!voAudioEl.paused) voAudioEl.pause();
     }
   }
 
@@ -1514,10 +1602,272 @@
       else if (e.key === "ArrowLeft") { state.playhead = Math.max(0, state.playhead - 0.1); updatePlayheadUI(); renderPreviewFrame(); }
       else if (e.key === "ArrowRight") { state.playhead = Math.min(totalDuration(), state.playhead + 0.1); updatePlayheadUI(); renderPreviewFrame(); }
     });
+
+    // Load real Khmer VO .WAV for Dual-Track Audio Preview
+    $("btnLoadVoWav").addEventListener("click", () => $("hiddenVoWavInput").click());
+    $("hiddenVoWavInput").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      state.voWavUrl = URL.createObjectURL(f);
+      state.voWavPath = f.path || f.name;
+      voAudioEl.src = state.voWavUrl;
+      $("lblVoWavName").textContent = f.name;
+      toast(`🎙 Loaded Khmer VO track: ${f.name} (WebAudio Dual-Track Ready!)`);
+    });
+
+    // Batch Single / Multi-Folder UI bindings
+    $("btnPickBatchFolders").addEventListener("click", async () => {
+      if (window.dubberAPI?.openFolders) {
+        const picked = await window.dubberAPI.openFolders();
+        if (picked?.length) {
+          for (const dir of picked) addBatchFolderEntry(dir);
+          await refreshBatchScanIfBackend();
+          renderBatchUI();
+        }
+        return;
+      }
+      $("hiddenFolderInput").click();
+    });
+
+    $("hiddenFolderInput").addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []);
+      const videoExts = [".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v"];
+      const byFolder = new Map();
+      for (const f of files) {
+        const rel = f.webkitRelativePath || f.name;
+        const folderName = rel.includes("/") ? rel.split("/")[0] : "Selected_Folder";
+        const lower = f.name.toLowerCase();
+        if (!byFolder.has(folderName)) {
+          byFolder.set(folderName, { folder: folderName, name: folderName, hasCustomGlossary: false, episodes: [] });
+        }
+        if (lower === "series_glossary.json") {
+          byFolder.get(folderName).hasCustomGlossary = true;
+        } else if (videoExts.some((ext) => lower.endsWith(ext))) {
+          byFolder.get(folderName).episodes.push({ folder: folderName, filename: f.name, status: "pending" });
+        }
+      }
+      for (const entry of byFolder.values()) {
+        entry.episodes.sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true }));
+        state.batchFolders.push(entry);
+      }
+      renderBatchUI();
+      toast(`📁 Added ${byFolder.size} folder(s) to Batch Queue!`);
+    });
+
+    $("btnAddBatchPath").addEventListener("click", async () => {
+      const raw = $("batchFolderPathInput").value.trim();
+      if (!raw) return;
+      addBatchFolderEntry(raw);
+      $("batchFolderPathInput").value = "";
+      await refreshBatchScanIfBackend();
+      renderBatchUI();
+    });
+
+    $("btnStartBatch").addEventListener("click", startBatchQueue);
+    $("btnStopBatch").addEventListener("click", stopBatchQueue);
+  }
+
+  // ===================== BATCH SINGLE / MULTI-FOLDER CONTROLLER =====================
+  function addBatchFolderEntry(folderPath) {
+    if (state.batchFolders.some((f) => f.folder === folderPath)) return;
+    const clean = folderPath.replace(/[\\/]+$/, "");
+    const name = clean.split(/[\\/]/).pop() || clean;
+    state.batchFolders.push({
+      folder: folderPath,
+      name,
+      hasCustomGlossary: false,
+      episodes: [{ folder: name, filename: "(Click Start to scan)", status: "pending" }],
+    });
+  }
+
+  async function refreshBatchScanIfBackend() {
+    if (state.backendMode !== "http") return;
+    try {
+      const resp = await fetch("/api/batch/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folders: state.batchFolders.map((f) => f.folder),
+          recursive: $("batchRecursive").checked,
+        }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.batchFolders = (data.folders || []).map((f) => ({
+        folder: f.folder,
+        name: f.name,
+        hasCustomGlossary: f.has_custom_glossary,
+        episodes: (data.episodes || [])
+          .filter((ep) => ep.folder === f.folder)
+          .map((ep) => ({
+            folder: ep.folder_name,
+            filename: ep.filename,
+            status: ep.already_done ? "skipped" : "pending",
+          })),
+      }));
+    } catch (_) {}
+  }
+
+  function renderBatchUI() {
+    const fList = $("batchFoldersList");
+    const qList = $("batchQueueList");
+    fList.innerHTML = "";
+    qList.innerHTML = "";
+
+    const allEps = [];
+    state.batchFolders.forEach((f, idx) => {
+      const card = document.createElement("div");
+      card.className = "batch-folder-card";
+      card.innerHTML = `
+        <div class="batch-folder-info">
+          <div class="batch-folder-name" title="${f.folder}">📁 ${f.name}</div>
+          <div class="batch-folder-meta">${f.episodes.length} ep(s) · ${f.hasCustomGlossary ? "✓ Custom Glossary" : "Default Glossary"}</div>
+        </div>
+        <button class="gloss-del" title="Remove Folder">✕</button>
+      `;
+      card.querySelector(".gloss-del").addEventListener("click", () => {
+        state.batchFolders.splice(idx, 1);
+        renderBatchUI();
+      });
+      fList.appendChild(card);
+      f.episodes.forEach((ep) => allEps.push(ep));
+    });
+
+    let finished = 0;
+    allEps.forEach((ep, i) => {
+      if (ep.status === "done" || ep.status === "skipped" || ep.status === "failed") finished += 1;
+      const row = document.createElement("div");
+      row.className = "batch-ep-row";
+      row.innerHTML = `
+        <span class="batch-ep-name">${i + 1}. ${ep.folder}/${ep.filename}</span>
+        <span class="bstat ${ep.status}">${ep.status.toUpperCase()}</span>
+      `;
+      qList.appendChild(row);
+    });
+
+    const pct = allEps.length ? Math.round((finished / allEps.length) * 100) : 0;
+    $("batchProgLabel").textContent = `${state.batchRunning ? "Running" : "Queue"} · ${finished} / ${allEps.length} eps (${state.batchFolders.length} folders)`;
+    $("batchProgPct").textContent = `${pct}%`;
+    $("bar-batch").style.width = `${pct}%`;
+    $("btnStartBatch").disabled = state.batchRunning || state.batchFolders.length === 0;
+    $("btnStopBatch").disabled = !state.batchRunning;
+  }
+
+  async function startBatchQueue() {
+    if (!state.batchFolders.length) return;
+    state.batchRunning = true;
+    state.batchCancelFlag = false;
+    renderBatchUI();
+
+    const [provider, voice] = $("batchVoice").value.split(":");
+    const subVal = $("batchSubPreset").value;
+    const burnSubtitles = subVal !== "off";
+    const folders = state.batchFolders.map((f) => f.folder);
+
+    if (window.dubberAPI) {
+      await window.dubberAPI.runPipeline({
+        stage: "batch",
+        folders,
+        asrMode: $("aiAsrMode").value,
+        ttsProvider: provider,
+        voice,
+        burnSubtitles,
+        subtitlePreset: burnSubtitles ? subVal : "",
+        recursive: $("batchRecursive").checked,
+        force: !$("batchSkipDone").checked,
+      });
+      toast(`🚀 Started Multi-Folder Batch (${folders.length} folders) in Electron!`);
+      return;
+    }
+
+    if (state.backendMode === "http") {
+      try {
+        const resp = await fetch("/api/batch/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            folders,
+            asr_mode: $("aiAsrMode").value,
+            provider,
+            voice,
+            burn_subtitles: burnSubtitles,
+            subtitle_preset: burnSubtitles ? subVal : null,
+            recursive: $("batchRecursive").checked,
+            skip_existing: $("batchSkipDone").checked,
+          }),
+        });
+        const data = await resp.json();
+        state.batchJobId = data.job_id;
+        toast(`🚀 Batch Job ${data.job_id} running across ${folders.length} folder(s)!`);
+        pollBatchJob(data.job_id);
+        return;
+      } catch (err) {
+        toast(`Batch API error: ${err.message}`);
+      }
+    }
+
+    // Standalone interactive preview simulation across all folders & episodes
+    const allEps = state.batchFolders.flatMap((f) => f.episodes);
+    for (const ep of allEps) {
+      if (state.batchCancelFlag) break;
+      if ($("batchSkipDone").checked && ep.status === "done") continue;
+      ep.status = "running";
+      renderBatchUI();
+      await new Promise((r) => setTimeout(r, 550));
+      if (state.batchCancelFlag) {
+        ep.status = "pending";
+        break;
+      }
+      ep.status = "done";
+      renderBatchUI();
+    }
+    state.batchRunning = false;
+    renderBatchUI();
+    toast(state.batchCancelFlag ? "⏹ Batch Queue Stopped" : `✓ 1-Click Batch Done! (${allEps.length} episodes -> output_khmer/)`);
+  }
+
+  async function pollBatchJob(jobId) {
+    const timer = setInterval(async () => {
+      try {
+        const resp = await fetch(`/api/jobs/${jobId}`);
+        if (!resp.ok) return;
+        const job = await resp.json();
+        $("batchProgLabel").textContent = job.message || "Running...";
+        $("batchProgPct").textContent = `${Math.round(job.percent || 0)}%`;
+        $("bar-batch").style.width = `${job.percent || 0}%`;
+        if (job.result?.items) {
+          for (const item of job.result.items) {
+            for (const f of state.batchFolders) {
+              const ep = f.episodes.find((e) => e.filename === item.filename && e.folder === item.folder);
+              if (ep) ep.status = item.status;
+            }
+          }
+          renderBatchUI();
+        }
+        if (job.status !== "running") {
+          clearInterval(timer);
+          state.batchRunning = false;
+          state.batchJobId = null;
+          renderBatchUI();
+          toast(job.message || "Batch complete!");
+        }
+      } catch (_) {}
+    }, 1000);
+  }
+
+  async function stopBatchQueue() {
+    state.batchCancelFlag = true;
+    if (window.dubberAPI) await window.dubberAPI.cancelPipeline();
+    if (state.backendMode === "http" && state.batchJobId) {
+      await fetch(`/api/batch/cancel/${state.batchJobId}`, { method: "POST" });
+    }
+    state.batchRunning = false;
+    renderBatchUI();
   }
 
   // ===================== INIT =====================
   detectBackend();
   bindEvents();
   renderAll();
+  renderBatchUI();
 })();

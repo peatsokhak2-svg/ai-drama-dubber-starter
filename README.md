@@ -95,9 +95,15 @@ npm start
 ## CapCut × AI Drama Studio Pro (`capcut_studio/` + `server/studio_api.py`)
 
 - **100% CapCut Desktop 4-Pane Workspace**:
-  - **Left Library (9 Tabs)**: `Media` (Drag & Drop import), `AI Drama` (4-Engine Auto-Dub), `Audio` (Sidechain Ducking 18% + SFX), `Text` (4 Khmer ASS Presets + Auto-Fix Tens), `Stickers`, `Effects`, `Transitions`, `Filters` (Teal & Orange, Warm Romance, Cold Thriller, B&W Noir), `Glossary` (`series_glossary.json`)។
-  - **Center Live Player**: 9:16 / 16:9 / 1:1 / 4:5 preview, TikTok/Reels Safe-Zone guide, Live Khmer ASS Subtitle Overlay, និង Real-Time Sidechain Ducking Audio Meter (`VO` vs `BG`)។
+  - **Left Library (10 Tabs)**: `Media` (Drag & Drop import), `AI Drama` (1-Click 4-Engine Auto-Dub), **`Batch` (1-Click Single & Multi-Folder Queue + Per-Folder Glossary + Auto-Skip Resume)**, `Audio` (WebAudio Dual-Track Preview + Sidechain Ducking 18% + VO `.wav` Loader), `Text` (4 Khmer ASS Presets + Auto-Fix Tens), `Stickers`, `Effects`, `Transitions`, `Filters`, `Glossary` (`series_glossary.json`)។
+  - **Center Live Player**: Real `<video>` + `<canvas>` + WebAudio Dual-Track Preview (ស្តាប់សំឡេង BG ថយចុះ 18% ស្វ័យប្រវត្តិពេល Khmer VO និយាយ!), 9:16 / 16:9 / 1:1 / 4:5, TikTok/Reels Safe-Zone guide, Live Khmer ASS Subtitle Overlay។
   - **Right Context Inspector**: Video Transform/Speed, Audio & Sidechain Ducking sliders, Zero-Drift Khmer Caption Editor + 4-Layer Gate badge, និង Color Grading (`Brightness / Contrast / Saturation`)។
   - **Bottom 5-Track Magnetic Timeline**: `T` Khmer SRT, `FX` Stickers/Effects, `V1` Main Video (Drag, Left/Right Trim, **Split `Ctrl+B`**, Duplicate, Undo/Redo), `A1` Khmer VO PCM, `A2` Original BG Audio with visual ducking dips!
+  - **Batch Multi-Folder CLI** ([pipeline/batch_runner.py](pipeline/batch_runner.py)):
+    ```bash
+    python3 -m pipeline.batch_runner /path/to/Drama_A /path/to/Drama_B \
+      --asr-mode auto --voice Piseth --burn-subtitles --subtitle-preset m4u_drama
+    ```
   - **Timeline FFmpeg Exporter** ([pipeline/studio_exporter.py](pipeline/studio_exporter.py)): បម្លែង Multi-clip Timeline + LUT Filter + Khmer `.ass` + Sidechain Ducking ទៅជា FFmpeg Export 9:16 `bt709` `H.264 8000k` ពេញលេញ។
+
 

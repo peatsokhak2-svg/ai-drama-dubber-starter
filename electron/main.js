@@ -67,6 +67,14 @@ ipcMain.handle("dialog:openFile", async (_event, options = {}) => {
   return res.canceled ? null : res.filePaths[0];
 });
 
+// IPC: Pick 1 or multiple drama folders for Batch Auto-Dub Queue
+ipcMain.handle("dialog:openFolders", async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openDirectory", "multiSelections"],
+  });
+  return res.canceled ? [] : res.filePaths;
+});
+
 // IPC: Read & Save config.json and series_glossary.json
 ipcMain.handle("config:load", () => {
   const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf-8"));
@@ -91,10 +99,34 @@ ipcMain.handle("pipeline:run", (_event, payload) => {
   }
 
   const py = resolvePythonBin();
-  const { stage, inputPath, voWavPath, srtPath, asrMode, voice, ttsProvider, burnSubtitles, subtitlePreset } = payload;
+  const {
+    stage,
+    inputPath,
+    folders,
+    voWavPath,
+    srtPath,
+    asrMode,
+    voice,
+    ttsProvider,
+    burnSubtitles,
+    subtitlePreset,
+    recursive,
+    force,
+  } = payload;
 
   let args = [];
-  if (stage === "full") {
+  if (stage === "batch") {
+    args = ["-m", "pipeline.batch_runner", ...(folders || [])];
+    if (asrMode) args.push("--asr-mode", asrMode);
+    if (voice) args.push("--voice", voice);
+    if (ttsProvider) args.push("--tts-provider", ttsProvider);
+    if (burnSubtitles) {
+      args.push("--burn-subtitles");
+      if (subtitlePreset) args.push("--subtitle-preset", subtitlePreset);
+    }
+    if (recursive) args.push("--recursive");
+    if (force) args.push("--force");
+  } else if (stage === "full") {
     args = ["-m", "pipeline.orchestrator", inputPath];
     if (asrMode) args.push("--asr-mode", asrMode);
     if (voice) args.push("--voice", voice);

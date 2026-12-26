@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("dubberAPI", {
   openFile: (options) => ipcRenderer.invoke("dialog:openFile", options),
+  openFolders: () => ipcRenderer.invoke("dialog:openFolders"),
   loadConfig: () => ipcRenderer.invoke("config:load"),
   saveConfig: (data) => ipcRenderer.invoke("config:save", data),
   runPipeline: (payload) => ipcRenderer.invoke("pipeline:run", payload),

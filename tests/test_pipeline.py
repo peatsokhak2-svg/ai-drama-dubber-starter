@@ -234,5 +234,58 @@ class TestCapCutStudioIntegration(unittest.TestCase):
             srv.server_close()
 
 
+class TestBatchMultiFolderRunner(unittest.TestCase):
+    def test_scan_natural_sort_and_per_folder_glossary(self) -> None:
+        from pipeline.batch_runner import run_batch_folders, scan_folders
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            f_a = root / "Drama_A"
+            f_b = root / "Drama_B"
+            f_a.mkdir()
+            f_b.mkdir()
+
+            # Out-of-order numeric episode names to verify natural sort (ep1, ep2, ep10)
+            for name in ("ep10.mp4", "ep2.mp4", "ep1.mp4"):
+                (f_a / name).write_bytes(b"fake-video-a")
+            (f_a / "series_glossary.json").write_text('{"characters": []}', encoding="utf-8")
+
+            (f_b / "part1.mkv").write_bytes(b"fake-video-b")
+            # Pre-create an already completed episode in Drama_B/output_khmer to verify auto-skip
+            out_b = f_b / "output_khmer"
+            out_b.mkdir()
+            (out_b / "part1_khmer_9x16.mp4").write_bytes(b"0" * 2048)
+
+            scan = scan_folders([f_a, f_b])
+            self.assertEqual(scan["total_folders"], 2)
+            self.assertEqual(scan["total_episodes"], 4)
+            self.assertEqual(scan["already_done"], 1)
+
+            a_names = [ep["filename"] for ep in scan["episodes"] if ep["folder_name"] == "Drama_A"]
+            self.assertEqual(a_names, ["ep1.mp4", "ep2.mp4", "ep10.mp4"])
+            self.assertTrue(scan["folders"][0]["has_custom_glossary"])
+            self.assertFalse(scan["folders"][1]["has_custom_glossary"])
+
+            # Run full batch with a mock episode_runner to verify resume/skip + custom glossary passing
+            called = []
+
+            def mock_runner(input_video, glossary_path=None, **kwargs):
+                called.append((Path(input_video).name, glossary_path is not None))
+                out = Path(input_video).parent / f"_tmp_{Path(input_video).stem}.mp4"
+                out.write_bytes(b"rendered-mp4-data" * 100)
+                return {"output_mp4": str(out)}
+
+            summary = run_batch_folders(
+                folders=[f_a, f_b],
+                skip_existing=True,
+                episode_runner=mock_runner,
+            )
+            self.assertEqual(summary["done"], 3)
+            self.assertEqual(summary["skipped"], 1)
+            self.assertEqual(summary["failed"], 0)
+            self.assertEqual(called, [("ep1.mp4", True), ("ep2.mp4", True), ("ep10.mp4", True)])
+            self.assertTrue((f_a / "output_khmer" / "ep1_khmer_9x16.mp4").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
