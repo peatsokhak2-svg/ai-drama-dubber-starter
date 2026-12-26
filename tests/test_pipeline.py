@@ -328,5 +328,35 @@ class TestNativePySide6StudioModels(unittest.TestCase):
             self.assertIn("ass='", cmd)
 
 
+class TestHardenedLicenseAndEngineEntry(unittest.TestCase):
+    def test_ed25519_license_sign_verify_and_tamper_reject(self) -> None:
+        from scripts.license_keygen import generate_keypair, issue_license_token, verify_license_token_py
+
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            self.skipTest("cryptography not installed in test env")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            priv_hex, pub_hex = generate_keypair(Path(tmp) / "priv.hex", Path(tmp) / "pub.hex")
+            hwid = "A1B2C3-D4E5F6-7890AB-CDEF12"
+            token = issue_license_token(priv_hex, hwid, customer="Sokha", plan="pro", days=365)
+            self.assertTrue(token.startswith("AIDRAMA-"))
+
+            # Valid machine succeeds
+            payload = verify_license_token_py(pub_hex, token, hwid)
+            self.assertEqual(payload["customer"], "Sokha")
+            self.assertEqual(payload["plan"], "pro")
+
+            # Another PC Hardware ID must fail
+            with self.assertRaises(ValueError):
+                verify_license_token_py(pub_hex, token, "FFFFFF-000000-111111-222222")
+
+            # Tampered signature must fail
+            tampered = token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")
+            with self.assertRaises(Exception):
+                verify_license_token_py(pub_hex, tampered, hwid)
+
+
 if __name__ == "__main__":
     unittest.main()

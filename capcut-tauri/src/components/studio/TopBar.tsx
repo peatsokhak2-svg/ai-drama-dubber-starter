@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { Clapperboard, Download, FolderKanban, FolderUp, Save, Sparkles, Upload } from "lucide-react";
+import { Clapperboard, Download, FolderKanban, FolderUp, KeyRound, Save, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -13,9 +13,11 @@ interface TopBarProps {
   workspaceMode: WorkspaceMode;
   onSelectWorkspace: (mode: WorkspaceMode) => void;
   runtimeLabel: string;
+  licensed: boolean;
   onImportVideo: () => void;
   onDownloadModels: () => void;
   onSaveProject: () => void;
+  onOpenLicense: () => void;
   onOpenExport: () => void;
 }
 
@@ -31,9 +33,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   workspaceMode,
   onSelectWorkspace,
   runtimeLabel,
+  licensed,
   onImportVideo,
   onDownloadModels,
   onSaveProject,
+  onOpenLicense,
   onOpenExport,
 }) => {
   return (
@@ -63,7 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <Input
           value={projectName}
           onChange={(e) => onProjectNameChange(e.target.value)}
-          className="h-7 w-48 border-transparent bg-transparent text-xs font-semibold hover:bg-capcut-bg2 focus:border-capcut-cyan focus:bg-capcut-bg0"
+          className="h-7 w-44 border-transparent bg-transparent text-xs font-semibold hover:bg-capcut-bg2 focus:border-capcut-cyan focus:bg-capcut-bg0"
         />
       </div>
 
@@ -94,7 +98,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-2">
-        <Badge variant="emerald" className="hidden lg:inline-flex">
+        <Button variant={licensed ? "ghost" : "outline"} size="sm" onClick={onOpenLicense} title="Ed25519 Hardware License">
+          <KeyRound className={`h-3.5 w-3.5 ${licensed ? "text-emerald-400" : "text-amber-400"}`} />
+          {licensed ? "Pro" : "Activate"}
+        </Button>
+        <Badge variant="emerald" className="hidden xl:inline-flex">
           ● {runtimeLabel}
         </Badge>
         <Button variant="default" size="sm" onClick={onOpenExport} className="px-4">

@@ -97,6 +97,26 @@ python3 server/studio_api.py --port 8765
 python3 ui/companion_editor.py build/episode01.km.srt
 ```
 
+## Hardened Windows `.EXE` & Anti-Crack Protection (`scripts/build_windows_hardened.ps1` + GitHub Actions)
+
+1. **Zero Readable Python Source (Nuitka C++ Machine Code)**:
+   - `pipeline/engine_entry.py` ត្រូវបាន Compile ទៅជា native machine code `ai-drama-engine.exe` (`--onefile --standalone --lto=yes`) ដោយ **Nuitka** (មិនមែន PyInstaller ដែលងាយ Extract `.pyc` ទេ)។
+2. **Rust Binary Hardening (`src-tauri/Cargo.toml` + `src-tauri/src/security.rs`)**:
+   - Fat LTO (`lto = "fat"`), Stripped Symbols (`strip = true`), `panic = "abort"`, Vite `sourcemap: false`។
+   - **SHA-256 Sidecar Integrity Check**: ផ្ទៀងផ្ទាត់ Hash របស់ `ai-drama-engine.exe` មុនដំណើរការ ការពារការលួចប្តូរ Binary។
+   - **Windows Anti-Debug Guard**: ពិនិត្យ `IsDebuggerPresent()` ក្នុង Release Build។
+3. **Asymmetric Ed25519 Hardware-Locked Licensing (គ្មានអ្នកធ្វើ Keygen បាន!)**:
+   ```bash
+   # ១. បង្កើត Keypair ម្តងគត់លើម៉ាស៊ីនអ្នកលក់ (Private Key រក្សាទុកក្នុង .secrets/ ហាមដាក់ក្នុង .exe!)
+   python3 scripts/license_keygen.py generate-keys
+
+   # ២. ចេញ Key ជាប់ម៉ាស៊ីនអតិថិជន (Hardware Machine ID)
+   python3 scripts/license_keygen.py issue --machine-id A1B2C3-D4E5F6-7890AB-CDEF12 --customer "Dara" --plan pro --days 365
+   ```
+4. **Build Windows `.EXE` ដោយ 1-Click លើ GitHub Actions ឬ Windows PC**:
+   - លើ **GitHub**: ដាក់ Repository Secret `LICENSE_PUBLIC_KEY_HEX` → ចូល Tab **Actions** → **Build Hardened Windows .EXE** → ចុច **Run workflow** → ទាញយក `.exe` & NSIS Installer!
+   - លើ **Windows PC**: រត់ `.\scripts\build_windows_hardened.ps1`។
+
 ## Tauri v2 + React + TypeScript + Tailwind + shadcn/ui + Framer Motion (`capcut-tauri/`)
 
 - **Rust Native Backend (`capcut-tauri/src-tauri/src/lib.rs`)**:

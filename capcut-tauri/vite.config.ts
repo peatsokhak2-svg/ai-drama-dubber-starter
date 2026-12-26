@@ -10,6 +10,14 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  esbuild: {
+    drop: ["debugger"],
+  },
+  build: {
+    sourcemap: false,
+    minify: "esbuild",
+    target: "es2020",
+  },
   server: {
     port: 1420,
     strictPort: true,

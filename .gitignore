@@ -1,5 +1,9 @@
 # Secrets (never commit!)
 .env
+.secrets/
+*.build/
+*.dist/
+*.onefile-build/
 
 # Build artifacts (wav, srt, mp4, manifests)
 build/

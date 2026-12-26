@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "CapCut × AI Drama Studio Pro — Tauri v2",
+        "title": "AI Drama Pro × CapCut Studio — Tauri v2",
         "width": 1480,
         "height": 900,
         "minWidth": 1120,
@@ -23,11 +23,21 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' blob: data:; media-src 'self' blob: data: http://127.0.0.1:*; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:;"
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all"
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

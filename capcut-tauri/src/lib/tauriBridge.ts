@@ -55,6 +55,64 @@ export async function checkModelsStatusBridge(): Promise<ModelsStatusInfo | null
   return null;
 }
 
+export interface LicenseStatusInfo {
+  valid: boolean;
+  machineId: string;
+  customer: string | null;
+  plan: string | null;
+  expiresAt: number | null;
+  reason: string;
+  enforced: boolean;
+}
+
+export async function getLicenseStatusBridge(): Promise<LicenseStatusInfo> {
+  if (isTauriRuntime()) {
+    return invoke<LicenseStatusInfo>("get_license_status");
+  }
+  return {
+    valid: true,
+    machineId: "DEV-PREVIEW-HWID-0001",
+    customer: "Developer Preview",
+    plan: "pro",
+    expiresAt: 0,
+    reason: "Active (Preview Mode)",
+    enforced: false,
+  };
+}
+
+export async function activateLicenseBridge(token: string): Promise<LicenseStatusInfo> {
+  if (isTauriRuntime()) {
+    return invoke<LicenseStatusInfo>("activate_license_key", { token });
+  }
+  if (!token.trim().startsWith("AIDRAMA-")) {
+    throw new Error("License key must start with AIDRAMA- (verified by Rust Ed25519 in desktop .exe)");
+  }
+  return {
+    valid: true,
+    machineId: "DEV-PREVIEW-HWID-0001",
+    customer: "Activated User",
+    plan: "pro",
+    expiresAt: 0,
+    reason: "Active",
+    enforced: false,
+  };
+}
+
+export async function deactivateLicenseBridge(): Promise<LicenseStatusInfo> {
+  if (isTauriRuntime()) {
+    return invoke<LicenseStatusInfo>("deactivate_license");
+  }
+  return {
+    valid: false,
+    machineId: "DEV-PREVIEW-HWID-0001",
+    customer: null,
+    plan: null,
+    expiresAt: null,
+    reason: "Deactivated",
+    enforced: false,
+  };
+}
+
 export async function loadStudioConfigTauri(): Promise<{ glossary?: SeriesGlossary } | null> {
   if (!isTauriRuntime()) return null;
   return invoke<{ glossary?: SeriesGlossary }>("load_studio_config");

@@ -8,11 +8,15 @@ import { PlayerViewport } from "@/components/studio/PlayerViewport";
 import { InspectorPanel } from "@/components/studio/InspectorPanel";
 import { TimelineDock, clipDur } from "@/components/studio/TimelineDock";
 import { ExportDialog } from "@/components/studio/ExportDialog";
+import { LicenseDialog } from "@/components/studio/LicenseDialog";
 import { secondsToAssTC, secondsToSrtTC, validateKhmerLine } from "@/lib/khmerGate";
 import {
+  activateLicenseBridge,
   cancelEngineBridge,
   checkModelsStatusBridge,
+  deactivateLicenseBridge,
   exportTimelineBridge,
+  getLicenseStatusBridge,
   isTauriRuntime,
   loadStudioConfigTauri,
   pickNativeFolders,
@@ -21,6 +25,7 @@ import {
   saveGlossaryTauri,
   scanBatchFoldersBridge,
   subscribeTauriEvents,
+  type LicenseStatusInfo,
   type ModelsStatusInfo,
 } from "@/lib/tauriBridge";
 import type {
@@ -142,6 +147,8 @@ export default function App() {
   });
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [licenseOpen, setLicenseOpen] = useState(false);
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusInfo | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const undoStack = useRef<string[]>([]);
   const redoStack = useRef<string[]>([]);
@@ -170,9 +177,13 @@ export default function App() {
     return maxEnd;
   }, [videoClips, captions]);
 
-  // Load Tauri config & subscribe to live Rust/Python progress events
+  // Load Tauri config, Ed25519 license status & subscribe to live Rust/Python progress events
   useEffect(() => {
     let unlisteners: Array<() => void> = [];
+    getLicenseStatusBridge().then((lic) => {
+      setLicenseStatus(lic);
+      if (lic.enforced && !lic.valid) setLicenseOpen(true);
+    });
     checkModelsStatusBridge().then((st) => {
       if (st) setModelsStatus(st);
     });
@@ -598,6 +609,7 @@ export default function App() {
         workspaceMode={workspaceMode}
         onSelectWorkspace={setWorkspaceMode}
         runtimeLabel={isTauriRuntime() ? "Tauri v2 Native" : "React + Vite Studio"}
+        licensed={Boolean(licenseStatus?.valid)}
         onImportVideo={async () => {
           if (isTauriRuntime()) {
             const p = await pickNativeVideoFile();
@@ -611,6 +623,7 @@ export default function App() {
         }}
         onDownloadModels={() => handleRunEngine("models")}
         onSaveProject={() => downloadFile(`${projectName}.drama.json`, JSON.stringify(buildProjectPayload(), null, 2), "application/json")}
+        onOpenLicense={() => setLicenseOpen(true)}
         onOpenExport={() => setExportOpen(true)}
       />
 
@@ -1038,6 +1051,26 @@ export default function App() {
             pushToast("✓ Saved .drama.json + FFmpeg command ready!");
           }
           setExportOpen(false);
+        }}
+      />
+
+      <LicenseDialog
+        open={licenseOpen}
+        onOpenChange={setLicenseOpen}
+        status={licenseStatus}
+        onCopyMachineId={(id) => {
+          navigator.clipboard?.writeText(id);
+          pushToast(`📋 Copied Hardware ID: ${id}`);
+        }}
+        onActivate={async (token) => {
+          const updated = await activateLicenseBridge(token);
+          setLicenseStatus(updated);
+          pushToast("✓ License Activated (Ed25519 Verified)!");
+        }}
+        onDeactivate={async () => {
+          const updated = await deactivateLicenseBridge();
+          setLicenseStatus(updated);
+          pushToast("License removed from this PC");
         }}
       />
 

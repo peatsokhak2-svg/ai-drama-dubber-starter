@@ -1,3 +1,5 @@
+mod security;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -5,7 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct ActiveJobState(Mutex<Option<Child>>);
 
@@ -38,6 +40,74 @@ fn resolve_python() -> String {
     } else {
         "python3".to_string()
     }
+}
+
+/// Prefer the compiled Nuitka native engine sidecar (.exe) if bundled next to this binary,
+/// verifying its SHA-256 hash before launch; fall back to Python during local development.
+fn resolve_native_sidecar() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    for name in [
+        "ai-drama-engine.exe",
+        "ai-drama-engine-x86_64-pc-windows-msvc.exe",
+        "ai-drama-engine",
+    ] {
+        let cand = exe_dir.join(name);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn ensure_licensed_if_enforced(app: &AppHandle) -> Result<(), String> {
+    if !cfg!(debug_assertions) && security::is_debugger_attached() {
+        return Err("Execution blocked: debugger detected".to_string());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data dir: {e}"))?;
+    let status = security::read_license_status(&dir);
+    if status.enforced && !status.valid {
+        return Err(format!("License required: {}", status.reason));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_license_status(app: AppHandle) -> Result<security::LicenseStatus, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data dir: {e}"))?;
+    Ok(security::read_license_status(&dir))
+}
+
+#[tauri::command]
+fn activate_license_key(app: AppHandle, token: String) -> Result<security::LicenseStatus, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data dir: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let machine_id = security::compute_machine_id();
+    security::verify_license_token(&token, &machine_id)?;
+    let path = security::license_file_path(&dir);
+    fs::write(&path, token.trim()).map_err(|e| format!("Failed to persist license: {e}"))?;
+    Ok(security::read_license_status(&dir))
+}
+
+#[tauri::command]
+fn deactivate_license(app: AppHandle) -> Result<security::LicenseStatus, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Cannot resolve app data dir: {e}"))?;
+    let path = security::license_file_path(&dir);
+    if path.is_file() {
+        let _ = fs::remove_file(&path);
+    }
+    Ok(security::read_license_status(&dir))
 }
 
 #[derive(Debug, Deserialize)]
@@ -131,6 +201,7 @@ fn scan_batch_folders(folders: Vec<String>, recursive: bool) -> Result<Value, St
 
 #[tauri::command]
 fn export_timeline_mp4(app: AppHandle, project: Value) -> Result<String, String> {
+    ensure_licensed_if_enforced(&app)?;
     let root = resolve_repo_root();
     let build_dir = root.join("build");
     fs::create_dir_all(&build_dir).map_err(|e| e.to_string())?;
@@ -138,7 +209,13 @@ fn export_timeline_mp4(app: AppHandle, project: Value) -> Result<String, String>
     let pretty = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
     fs::write(&project_file, pretty).map_err(|e| e.to_string())?;
 
-    let py_code = r#"
+    let mut cmd = if let Some(sidecar) = resolve_native_sidecar() {
+        security::verify_sidecar_integrity(&sidecar)?;
+        let mut c = Command::new(sidecar);
+        c.args(["export-timeline", &project_file.to_string_lossy()]);
+        c
+    } else {
+        let py_code = r#"
 import json, sys
 from pathlib import Path
 from pipeline.studio_exporter import export_timeline_project
@@ -146,9 +223,12 @@ data = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
 out = export_timeline_project(data)
 print(json.dumps({"event": "progress", "stage": "render", "percent": 100.0, "message": f"Exported {out.name}", "output": str(out)}))
 "#;
+        let mut c = Command::new(resolve_python());
+        c.args(["-c", py_code, &project_file.to_string_lossy()]);
+        c
+    };
 
-    let mut child = Command::new(resolve_python())
-        .args(["-c", py_code, &project_file.to_string_lossy()])
+    let mut child = cmd
         .current_dir(&root)
         .env("DUBBER_JSON_EVENTS", "1")
         .env("PYTHONIOENCODING", "utf-8")
@@ -187,109 +267,146 @@ fn run_python_engine(
     job_state: State<'_, ActiveJobState>,
     payload: RunEnginePayload,
 ) -> Result<bool, String> {
+    ensure_licensed_if_enforced(&app)?;
     let root = resolve_repo_root();
-    let mut args: Vec<String> = Vec::new();
+    let mut sub_args: Vec<String> = Vec::new();
+    let mut py_args: Vec<String> = Vec::new();
 
     match payload.stage.as_str() {
         "batch" => {
-            args.push("-m".into());
-            args.push("pipeline.batch_runner".into());
+            sub_args.push("batch".into());
+            py_args.extend(["-m".into(), "pipeline.batch_runner".into()]);
             if let Some(folders) = payload.folders {
-                args.extend(folders);
+                sub_args.extend(folders.clone());
+                py_args.extend(folders);
             }
             if let Some(mode) = payload.asr_mode {
-                args.extend(["--asr-mode".into(), mode]);
+                sub_args.extend(["--asr-mode".into(), mode.clone()]);
+                py_args.extend(["--asr-mode".into(), mode]);
             }
             if let Some(v) = payload.voice {
-                args.extend(["--voice".into(), v]);
+                sub_args.extend(["--voice".into(), v.clone()]);
+                py_args.extend(["--voice".into(), v]);
             }
             if let Some(tp) = payload.tts_provider {
-                args.extend(["--tts-provider".into(), tp]);
+                sub_args.extend(["--tts-provider".into(), tp.clone()]);
+                py_args.extend(["--tts-provider".into(), tp]);
             }
             if payload.burn_subtitles.unwrap_or(false) {
-                args.push("--burn-subtitles".into());
+                sub_args.push("--burn-subtitles".into());
+                py_args.push("--burn-subtitles".into());
                 if let Some(preset) = payload.subtitle_preset {
-                    args.extend(["--subtitle-preset".into(), preset]);
+                    sub_args.extend(["--subtitle-preset".into(), preset.clone()]);
+                    py_args.extend(["--subtitle-preset".into(), preset]);
                 }
             }
             if payload.recursive.unwrap_or(false) {
-                args.push("--recursive".into());
+                sub_args.push("--recursive".into());
+                py_args.push("--recursive".into());
             }
             if payload.force.unwrap_or(false) {
-                args.push("--force".into());
+                sub_args.push("--force".into());
+                py_args.push("--force".into());
             }
         }
         "full" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
-            args.extend(["-m".into(), "pipeline.orchestrator".into(), inp]);
+            sub_args.extend(["full".into(), inp.clone()]);
+            py_args.extend(["-m".into(), "pipeline.orchestrator".into(), inp]);
             if let Some(mode) = payload.asr_mode {
-                args.extend(["--asr-mode".into(), mode]);
+                sub_args.extend(["--asr-mode".into(), mode.clone()]);
+                py_args.extend(["--asr-mode".into(), mode]);
             }
             if let Some(v) = payload.voice {
-                args.extend(["--voice".into(), v]);
+                sub_args.extend(["--voice".into(), v.clone()]);
+                py_args.extend(["--voice".into(), v]);
             }
             if let Some(tp) = payload.tts_provider {
-                args.extend(["--tts-provider".into(), tp]);
+                sub_args.extend(["--tts-provider".into(), tp.clone()]);
+                py_args.extend(["--tts-provider".into(), tp]);
             }
             if payload.burn_subtitles.unwrap_or(false) {
-                args.push("--burn-subtitles".into());
+                sub_args.push("--burn-subtitles".into());
+                py_args.push("--burn-subtitles".into());
                 if let Some(preset) = payload.subtitle_preset {
-                    args.extend(["--subtitle-preset".into(), preset]);
+                    sub_args.extend(["--subtitle-preset".into(), preset.clone()]);
+                    py_args.extend(["--subtitle-preset".into(), preset]);
                 }
             }
         }
         "asr" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
-            args.extend(["-m".into(), "pipeline.01_transcribe".into(), inp]);
+            sub_args.extend(["asr".into(), inp.clone()]);
+            py_args.extend(["-m".into(), "pipeline.01_transcribe".into(), inp]);
             if let Some(mode) = payload.asr_mode {
-                args.extend(["--mode".into(), mode]);
+                sub_args.extend(["--mode".into(), mode.clone()]);
+                py_args.extend(["--mode".into(), mode]);
             }
         }
         "translate" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
-            args.extend(["-m".into(), "pipeline.02_translate".into(), inp]);
+            sub_args.extend(["translate".into(), inp.clone()]);
+            py_args.extend(["-m".into(), "pipeline.02_translate".into(), inp]);
         }
         "tts" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
-            args.extend(["-m".into(), "pipeline.03_tts".into(), inp]);
+            sub_args.extend(["tts".into(), inp.clone()]);
+            py_args.extend(["-m".into(), "pipeline.03_tts".into(), inp]);
             if let Some(v) = payload.voice {
-                args.extend(["--voice".into(), v]);
+                sub_args.extend(["--voice".into(), v.clone()]);
+                py_args.extend(["--voice".into(), v]);
             }
             if let Some(tp) = payload.tts_provider {
-                args.extend(["--provider".into(), tp]);
+                sub_args.extend(["--provider".into(), tp.clone()]);
+                py_args.extend(["--provider".into(), tp]);
             }
         }
         "render" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
             let wav = payload.vo_wav_path.ok_or("Missing voWavPath")?;
-            args.extend(["-m".into(), "pipeline.04_render".into(), inp, wav]);
+            sub_args.extend(["render".into(), inp.clone(), wav.clone()]);
+            py_args.extend(["-m".into(), "pipeline.04_render".into(), inp, wav]);
             if payload.burn_subtitles.unwrap_or(false) {
                 if let Some(srt) = payload.srt_path {
-                    args.extend(["--srt".into(), srt, "--burn-subtitles".into()]);
+                    sub_args.extend(["--srt".into(), srt.clone(), "--burn-subtitles".into()]);
+                    py_args.extend(["--srt".into(), srt, "--burn-subtitles".into()]);
                 }
                 if let Some(preset) = payload.subtitle_preset {
-                    args.extend(["--subtitle-preset".into(), preset]);
+                    sub_args.extend(["--subtitle-preset".into(), preset.clone()]);
+                    py_args.extend(["--subtitle-preset".into(), preset]);
                 }
             }
         }
         "models" => {
-            args.push("scripts/download_models.py".into());
+            sub_args.push("models".into());
+            py_args.push("scripts/download_models.py".into());
         }
         "demo" => {
-            args.push("run_demo.py".into());
+            sub_args.push("demo".into());
+            py_args.push("run_demo.py".into());
         }
         other => return Err(format!("Unsupported stage: {other}")),
     }
 
-    let mut child = Command::new(resolve_python())
-        .args(&args)
+    let mut cmd = if let Some(sidecar) = resolve_native_sidecar() {
+        security::verify_sidecar_integrity(&sidecar)?;
+        let mut c = Command::new(sidecar);
+        c.args(&sub_args);
+        c
+    } else {
+        let mut c = Command::new(resolve_python());
+        c.args(&py_args);
+        c
+    };
+
+    let mut child = cmd
         .current_dir(&root)
         .env("DUBBER_JSON_EVENTS", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Failed to spawn Python engine: {e}"))?;
+        .map_err(|e| format!("Failed to spawn AI Drama engine: {e}"))?;
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -355,6 +472,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(ActiveJobState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
+            get_license_status,
+            activate_license_key,
+            deactivate_license,
             load_studio_config,
             save_glossary,
             check_models_status,
