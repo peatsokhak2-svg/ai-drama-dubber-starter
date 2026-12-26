@@ -80,19 +80,29 @@ python3 -m pipeline.orchestrator path/to/episode01.mp4 \
   --burn-subtitles \
   --subtitle-preset m4u_drama
 
-# 5. បើក CapCut × AI Drama Studio Pro (Web/Browser Mode ភ្ជាប់ Python API ផ្ទាល់)
-python3 server/studio_api.py --port 8765
-# ឬប្រើ npm run studio រួចបើក http://127.0.0.1:8765
+# 5. បើក 100% Native Desktop App (PySide6/Qt6 សុទ្ធ — គ្មាន Web / គ្មាន Electron!)
+python3 run_studio.py
+# ឬបើកជាមួយវីដេអូភ្លាម: python3 run_studio.py path/to/episode01.mp4
 
-# 6. បើក Companion Editor UI (PySide6)
+# 6. បើក CapCut × AI Drama Studio (Web/Browser Mode ភ្ជាប់ Python API ផ្ទាល់)
+python3 server/studio_api.py --port 8765
+
+# 7. បើក Companion Subtitle Editor UI (PySide6)
 python3 ui/companion_editor.py build/episode01.km.srt
 
-# 7. បើក Electron Desktop App (CapCut × AI Drama Studio Pro)
+# 8. បើក Electron Desktop App (ជម្រើសបន្ថែម)
 npm install
 npm start
 ```
 
-## CapCut × AI Drama Studio Pro (`capcut_studio/` + `server/studio_api.py`)
+## 100% Native Desktop Studio (`ui/native_studio/` + `run_studio.py`) — PySide6/Qt6 សុទ្ធ គ្មាន Web
+
+- **Zero Web / Zero Electron / Zero Browser**: សង់ដោយ **Qt6 Widgets + `QPainter` + `QtMultimedia`** សុទ្ធ ១០០%៖
+  - [timeline_widget.py](ui/native_studio/timeline_widget.py): `QPainter` 5-Track CapCut Magnetic Timeline (`T` Khmer SRT + Khmer Gate dot, `FX` Stickers, `V1` Video Filmstrip + Drag/Trim/Split `Ctrl+B`, `A1` Khmer VO PCM Waveform, `A2` Original BG Waveform ជាមួយ Ducking Dips)។
+  - [player_widget.py](ui/native_studio/player_widget.py): `QtMultimedia.QMediaPlayer` Dual-Track Hardware Video + Khmer VO `.wav` Preview + Real-Time Sidechain Ducking `18%` + Live Khmer ASS Subtitle Overlay + TikTok Safe-Zone។
+  - [workers.py](ui/native_studio/workers.py) & [main_window.py](ui/native_studio/main_window.py): `QThread` Background Workers ភ្ជាប់ទាំង **4 Modular Engines**, **1-Click Single/Multi-Folder Batch Queue**, **Glossary Table Editor**, និង **Native Export `.MP4` Dialog**!
+
+## CapCut × AI Drama Studio (Hybrid Web/Electron Mode)
 
 - **100% CapCut Desktop 4-Pane Workspace**:
   - **Left Library (10 Tabs)**: `Media` (Drag & Drop import), `AI Drama` (1-Click 4-Engine Auto-Dub), **`Batch` (1-Click Single & Multi-Folder Queue + Per-Folder Glossary + Auto-Skip Resume)**, `Audio` (WebAudio Dual-Track Preview + Sidechain Ducking 18% + VO `.wav` Loader), `Text` (4 Khmer ASS Presets + Auto-Fix Tens), `Stickers`, `Effects`, `Transitions`, `Filters`, `Glossary` (`series_glossary.json`)។

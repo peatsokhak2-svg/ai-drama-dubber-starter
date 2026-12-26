@@ -287,5 +287,46 @@ class TestBatchMultiFolderRunner(unittest.TestCase):
             self.assertTrue((f_a / "output_khmer" / "ep1_khmer_9x16.mp4").is_file())
 
 
+class TestNativePySide6StudioModels(unittest.TestCase):
+    def test_native_split_undo_redo_tens_fix_and_exporter(self) -> None:
+        from pipeline.studio_exporter import TimelineProject, build_timeline_ffmpeg_command
+        from ui.native_studio.models import NativeStudioController
+
+        ctrl = NativeStudioController()
+        self.assertEqual(len(ctrl.project.video_clips), 3)
+
+        # Split Scene 1 at 2.5s (CapCut Ctrl+B)
+        right = ctrl.split_clip_at(2.5)
+        self.assertIsNotNone(right)
+        self.assertEqual(len(ctrl.project.video_clips), 4)
+        self.assertAlmostEqual(ctrl.project.video_clips[0].duration, 2.5, places=2)
+
+        # Undo & Redo
+        self.assertTrue(ctrl.undo())
+        self.assertEqual(len(ctrl.project.video_clips), 3)
+        self.assertTrue(ctrl.redo())
+        self.assertEqual(len(ctrl.project.video_clips), 4)
+
+        # Khmer tens auto-fix on sample caption ("បីសិបលាន" -> "សាមសិបលាន")
+        fixes = ctrl.auto_fix_all_khmer_tens()
+        self.assertGreaterEqual(fixes, 1)
+        self.assertIn("សាមសិបលាន", ctrl.project.captions[0].text)
+
+        # Export SRT, ASS, project JSON, and compile FFmpeg render command
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            srt_p = ctrl.export_srt(tmp_dir / "out.km.srt")
+            ass_p = ctrl.export_ass(tmp_dir / "out.ass")
+            json_p = ctrl.save_project_json(tmp_dir / "out.drama.json")
+            self.assertTrue(srt_p.is_file() and ass_p.is_file() and json_p.is_file())
+
+            tp = TimelineProject.from_dict(ctrl.project.to_exporter_dict())
+            tp.encoder = "libx264"
+            cmd = " ".join(build_timeline_ffmpeg_command(tp, tmp_dir / "final.mp4", ass_path=ass_p))
+            self.assertIn("concat=n=4:v=1:a=1", cmd)
+            self.assertIn("setsar=1", cmd)
+            self.assertIn("ass='", cmd)
+
+
 if __name__ == "__main__":
     unittest.main()
