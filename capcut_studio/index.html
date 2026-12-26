@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CapCut × AI Drama Studio Pro — M4U Dubbing Architecture</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="studio-root" id="studioRoot">
+    <!-- ==================== TOP CAPCUT HEADER BAR ==================== -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="6" fill="url(#ccGrad)" />
+            <path d="M7.5 8.5L16.5 15.5M16.5 8.5L7.5 15.5" stroke="#0B0C0F" stroke-width="2.4" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="ccGrad" x1="2" y1="2" x2="22" y2="22">
+                <stop stop-color="#00E5FF" />
+                <stop offset="1" stop-color="#10B981" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <span class="brand-name">CapCut <span class="brand-x">×</span> AI Drama</span>
+        </div>
+
+        <div class="menu-pills">
+          <button class="top-btn" id="btnMenuImport" title="Import Video / Audio / SRT">Import</button>
+          <button class="top-btn" id="btnSaveProject" title="Save .drama.json project">Save</button>
+          <button class="top-btn" id="btnOpenCompanion" title="Open PySide6 Companion Editor">PySide6</button>
+          <button class="top-btn" id="btnDownloadModels" title="Download SenseVoice + Silero VAD">⬇ Models</button>
+        </div>
+
+        <input id="projectTitleInput" class="project-title" value="Ep01_SecretContract_KhmerDub" spellcheck="false" />
+        <span class="save-badge" id="saveBadge">● Auto-Saved</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="mode-switch">
+          <button class="mode-btn active" data-focus-tab="media">Editor</button>
+          <button class="mode-btn" data-focus-tab="aidrama">⚡ AI Drama 4-Engine</button>
+          <button class="mode-btn" data-focus-tab="glossary">📖 Glossary</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="status-chip" id="backendChip">● Local Studio</span>
+        <button class="top-btn" id="btnShortcuts" title="Keyboard Shortcuts">⌨ Keys</button>
+        <button class="btn-export-cyan" id="btnOpenExport">Export</button>
+      </div>
+    </header>
+
+    <!-- ==================== UPPER 3-PANE WORKSPACE ==================== -->
+    <main class="workspace-upper">
+      <!-- LEFT PANE: CAPCUT TOOL LIBRARY -->
+      <aside class="pane pane-left">
+        <nav class="left-tabs" id="leftTabs">
+          <button class="ltab active" data-tab="media"><span class="ico">🎬</span><span>Media</span></button>
+          <button class="ltab" data-tab="aidrama"><span class="ico">🤖</span><span>AI Drama</span></button>
+          <button class="ltab" data-tab="audio"><span class="ico">🎵</span><span>Audio</span></button>
+          <button class="ltab" data-tab="text"><span class="ico">𝐓</span><span>Text</span></button>
+          <button class="ltab" data-tab="stickers"><span class="ico">✨</span><span>Stickers</span></button>
+          <button class="ltab" data-tab="effects"><span class="ico">⚡</span><span>Effects</span></button>
+          <button class="ltab" data-tab="transitions"><span class="ico">🔀</span><span>Trans</span></button>
+          <button class="ltab" data-tab="filters"><span class="ico">🎨</span><span>Filters</span></button>
+          <button class="ltab" data-tab="glossary"><span class="ico">📖</span><span>Glossary</span></button>
+        </nav>
+
+        <div class="left-body">
+          <!-- TAB: MEDIA -->
+          <div class="tab-view active" id="view-media">
+            <div class="section-head">
+              <span>Project Media</span>
+              <div class="head-btns">
+                <button class="btn-cyan-sm" id="btnImportFile">+ Import</button>
+                <button class="btn-ghost-sm" id="btnImportSrt">+ SRT</button>
+              </div>
+              <input type="file" id="hiddenFileInput" accept="video/*,audio/*" hidden multiple />
+              <input type="file" id="hiddenSrtInput" accept=".srt" hidden />
+            </div>
+            <div class="dropzone" id="mediaDropzone">
+              ទាញទម្លាក់វីដេអូ (.mp4 / .mov) ឬចុច <strong>+ Import</strong>
+            </div>
+            <div class="media-grid" id="mediaGrid"></div>
+          </div>
+
+          <!-- TAB: AI DRAMA 4-ENGINE -->
+          <div class="tab-view" id="view-aidrama">
+            <div class="section-head">
+              <span>M4U 4-Engine AI Dubbing</span>
+              <span class="mini-pill emerald">Zero-Drift</span>
+            </div>
+
+            <div class="ai-control-card">
+              <div class="field-row">
+                <label>Engine 1 · ASR Mode</label>
+                <select id="aiAsrMode">
+                  <option value="auto" selected>Smart Auto (SenseVoice → Groq)</option>
+                  <option value="local">Local Offline (SenseVoice + Silero VAD)</option>
+                  <option value="cloud">Cloud API (Groq Whisper ~30x)</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label>Engine 3 · Khmer Voice (FREE)</label>
+                <select id="aiTtsVoice">
+                  <option value="edge:km-KH-PisethNeural" selected>Edge-TTS · Piseth (ប្រុស · FREE)</option>
+                  <option value="edge:km-KH-SreymomNeural">Edge-TTS · Sreymom (ស្រី · FREE)</option>
+                  <option value="gemini:Puck">Gemini TTS · Puck (Optional)</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label>Engine 4 · Subtitle Burn-In Preset</label>
+                <select id="aiSubPreset">
+                  <option value="m4u_drama" selected>M4U Drama (Bold White + Outline)</option>
+                  <option value="neon_amber">Neon Amber (Gold Highlight)</option>
+                  <option value="tiktok_box">TikTok Box (Dark Pill BG)</option>
+                  <option value="cinema_clean">Cinema Clean (Minimal)</option>
+                </select>
+              </div>
+              <button class="btn-ai-primary" id="btnRunAutoDub">⚡ Auto-Dub Episode (4 Engines)</button>
+            </div>
+
+            <div class="engine-steps-list">
+              <div class="estep" data-engine="asr">
+                <div class="estep-top">
+                  <span>1. ASR Transcribe (16kHz + VAD)</span>
+                  <button class="btn-mini-run" data-run-engine="asr">Run</button>
+                </div>
+                <div class="estep-bar"><div id="bar-asr"></div></div>
+              </div>
+              <div class="estep" data-engine="translate">
+                <div class="estep-top">
+                  <span>2. Translate + Glossary + Khmer Gate</span>
+                  <button class="btn-mini-run" data-run-engine="translate">Run</button>
+                </div>
+                <div class="estep-bar"><div id="bar-translate"></div></div>
+              </div>
+              <div class="estep" data-engine="tts">
+                <div class="estep-top">
+                  <span>3. Edge-TTS Queue + atempo (1.6x)</span>
+                  <button class="btn-mini-run" data-run-engine="tts">Run</button>
+                </div>
+                <div class="estep-bar"><div id="bar-tts"></div></div>
+              </div>
+              <div class="estep" data-engine="render">
+                <div class="estep-top">
+                  <span>4. FFmpeg 9:16 + Sidechain Duck 18%</span>
+                  <button class="btn-mini-run" data-run-engine="render">Export</button>
+                </div>
+                <div class="estep-bar"><div id="bar-render"></div></div>
+              </div>
+            </div>
+
+            <div class="ai-log-box" id="aiLogBox">Ready · Select a drama clip & click Auto-Dub.</div>
+          </div>
+
+          <!-- TAB: AUDIO -->
+          <div class="tab-view" id="view-audio">
+            <div class="section-head">
+              <span>Audio &amp; Sidechain Ducking</span>
+              <span class="mini-pill amber">44.1kHz PCM</span>
+            </div>
+            <div class="duck-summary-card">
+              <div class="duck-row"><span>Track 1 · Original BG</span><strong id="lblBgDuckPct">18% DUCK</strong></div>
+              <div class="duck-row"><span>Track 2 · Khmer VO</span><strong class="txt-emerald">100%</strong></div>
+              <code class="filter-code" id="lblDuckFilter">sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250</code>
+            </div>
+            <div class="preset-list" id="audioPresetList">
+              <button class="preset-card" data-sfx="drama_tension">🎻 Tension Suspense Hit <span>+ Add</span></button>
+              <button class="preset-card" data-sfx="romantic_piano">🎹 Romantic Piano Loop <span>+ Add</span></button>
+              <button class="preset-card" data-sfx="whoosh_cut">💨 Whip Whoosh SFX <span>+ Add</span></button>
+              <button class="preset-card" data-sfx="heartbeat">💓 Heartbeat Dramatic <span>+ Add</span></button>
+            </div>
+          </div>
+
+          <!-- TAB: TEXT & KHMER SUBTITLES -->
+          <div class="tab-view" id="view-text">
+            <div class="section-head">
+              <span>Khmer Captions &amp; ASS Styles</span>
+              <button class="btn-cyan-sm" id="btnAddCaption">+ Caption</button>
+            </div>
+            <div class="style-preset-grid" id="stylePresetGrid">
+              <button class="style-card active" data-style-preset="m4u_drama">
+                <div class="style-preview st-m4u">សាមសិបលាន!</div>
+                <span>M4U Drama</span>
+              </button>
+              <button class="style-card" data-style-preset="neon_amber">
+                <div class="style-preview st-amber">សាមសិបលាន!</div>
+                <span>Neon Amber</span>
+              </button>
+              <button class="style-card" data-style-preset="tiktok_box">
+                <div class="style-preview st-box">សាមសិបលាន!</div>
+                <span>TikTok Box</span>
+              </button>
+              <button class="style-card" data-style-preset="cinema_clean">
+                <div class="style-preview st-cinema">សាមសិបលាន!</div>
+                <span>Cinema Clean</span>
+              </button>
+            </div>
+            <div class="gate-toolbar">
+              <button class="btn-emerald-sm" id="btnAutoFixTens">✓ Auto-Fix Khmer Tens</button>
+              <button class="btn-ghost-sm" id="btnDownloadSrt">⬇ .SRT</button>
+              <button class="btn-ghost-sm" id="btnDownloadAss">⬇ .ASS</button>
+            </div>
+            <div class="caption-list" id="captionSidebarList"></div>
+          </div>
+
+          <!-- TAB: STICKERS -->
+          <div class="tab-view" id="view-stickers">
+            <div class="section-head"><span>Drama Stickers &amp; Badges</span></div>
+            <div class="chip-grid" id="stickerGrid">
+              <button class="fx-tile" data-sticker="ភាគ ០១">🏷 ភាគ ០១</button>
+              <button class="fx-tile" data-sticker="ភាគបន្ត...">⏭ ភាគបន្ត...</button>
+              <button class="fx-tile" data-sticker="រឿងភាគចិន និយាយខ្មែរ">🔥 និយាយខ្មែរ</button>
+              <button class="fx-tile" data-sticker="FULL HD 9:16">💎 HD 9:16</button>
+              <button class="fx-tile" data-sticker="កុំភ្លេច Follow ❤️">❤️ Follow</button>
+              <button class="fx-tile" data-sticker="ថៅកែធំ VS លេខា">👑 ថៅកែធំ</button>
+            </div>
+          </div>
+
+          <!-- TAB: EFFECTS -->
+          <div class="tab-view" id="view-effects">
+            <div class="section-head"><span>Video Effects</span></div>
+            <div class="chip-grid" id="effectsGrid">
+              <button class="fx-tile" data-fx="none">🚫 None</button>
+              <button class="fx-tile" data-fx="vignette">🌑 Drama Vignette</button>
+              <button class="fx-tile" data-fx="glow">✨ Soft Dream Glow</button>
+              <button class="fx-tile" data-fx="film_grain">🎞 Retro Cinema</button>
+              <button class="fx-tile" data-fx="flash">⚡ Impact Flash</button>
+              <button class="fx-tile" data-fx="blur_bg">💧 Soft Focus</button>
+            </div>
+          </div>
+
+          <!-- TAB: TRANSITIONS -->
+          <div class="tab-view" id="view-transitions">
+            <div class="section-head"><span>Clip Transitions</span></div>
+            <div class="chip-grid" id="transitionsGrid">
+              <button class="fx-tile" data-trans="none">None</button>
+              <button class="fx-tile" data-trans="dissolve">Cross Dissolve</button>
+              <button class="fx-tile" data-trans="dip_black">Dip to Black</button>
+              <button class="fx-tile" data-trans="whip_pan">Whip Pan</button>
+              <button class="fx-tile" data-trans="zoom_in">Zoom Punch</button>
+              <button class="fx-tile" data-trans="glitch">Glitch Cut</button>
+            </div>
+          </div>
+
+          <!-- TAB: FILTERS -->
+          <div class="tab-view" id="view-filters">
+            <div class="section-head"><span>Drama Color LUT Filters</span></div>
+            <div class="chip-grid" id="filtersGrid">
+              <button class="fx-tile active" data-filter="none">Original</button>
+              <button class="fx-tile" data-filter="teal_orange">Teal &amp; Orange</button>
+              <button class="fx-tile" data-filter="warm_romance">Warm Romance</button>
+              <button class="fx-tile" data-filter="cold_thriller">Cold Thriller</button>
+              <button class="fx-tile" data-filter="high_contrast">High Contrast</button>
+              <button class="fx-tile" data-filter="bw_noir">B&amp;W Noir</button>
+            </div>
+          </div>
+
+          <!-- TAB: GLOSSARY -->
+          <div class="tab-view" id="view-glossary">
+            <div class="section-head">
+              <span>series_glossary.json</span>
+              <button class="btn-cyan-sm" id="btnAddGlossaryChar">+ Character</button>
+            </div>
+            <div class="glossary-hint">Inject គ្រប់ភាគ · កូនចៅ → ថៅកែ: «ខ្ញុំ / ថៅកែ» (ហាម «អញ»!)</div>
+            <div class="glossary-list" id="glossaryList"></div>
+            <button class="btn-emerald-sm full-w" id="btnSaveGlossary">Save series_glossary.json</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER PANE: LIVE PLAYER & CANVAS PREVIEW -->
+      <section class="pane pane-player">
+        <div class="player-topbar">
+          <span class="player-label">Player</span>
+          <div class="player-controls-top">
+            <select id="aspectSelect" class="mini-select" title="Canvas Aspect Ratio">
+              <option value="9:16" selected>9:16 (1080×1920)</option>
+              <option value="16:9">16:9 (1920×1080)</option>
+              <option value="1:1">1:1 (1080×1080)</option>
+              <option value="4:5">4:5 (1080×1350)</option>
+            </select>
+            <button class="top-btn" id="btnSafeZone" title="Toggle 9:16 TikTok/Reels Safe Zone">Safe Zone</button>
+            <button class="top-btn active" id="btnSubPreviewToggle" title="Show/Hide Khmer Subtitle Overlay">CC ខ្មែរ</button>
+          </div>
+        </div>
+
+        <div class="player-stage">
+          <div class="viewport-frame ratio-9-16" id="viewportFrame">
+            <video id="sourceVideoEl" playsinline muted hidden></video>
+            <canvas id="previewCanvas" width="540" height="960"></canvas>
+            <!-- TikTok / Reels 9:16 Safe Zone Guide -->
+            <div class="safe-zone-overlay hidden" id="safeZoneOverlay">
+              <div class="sz-right-icons"><span>♥</span><span>💬</span><span>↗</span></div>
+              <div class="sz-bottom-bar">Safe Zone · MarginV 240px above TikTok/Reels UI</div>
+            </div>
+            <!-- Sticker Overlay -->
+            <div class="sticker-layer" id="stickerLayer"></div>
+            <!-- Live Khmer ASS-Styled Subtitle Preview -->
+            <div class="subtitle-overlay style-m4u_drama" id="subtitleOverlay"></div>
+          </div>
+
+          <!-- Real-Time Sidechain Ducking Level Meters -->
+          <div class="audio-meters" title="Real-Time Sidechain Ducking Monitor">
+            <div class="meter-col">
+              <div class="meter-bar"><div class="meter-fill vo" id="meterVO"></div></div>
+              <span>VO</span>
+            </div>
+            <div class="meter-col">
+              <div class="meter-bar"><div class="meter-fill bg" id="meterBG"></div></div>
+              <span>BG</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="player-transport">
+          <div class="timecode-readout">
+            <span class="tc-cur" id="tcCurrent">00:00:00:00</span>
+            <span class="tc-sep">/</span>
+            <span class="tc-tot" id="tcTotal">00:00:15:00</span>
+          </div>
+
+          <div class="transport-center">
+            <button class="t-btn" id="btnStepBack" title="Previous Frame (←)">⏮</button>
+            <button class="t-btn play-btn" id="btnPlayPause" title="Play / Pause (Space)">▶</button>
+            <button class="t-btn" id="btnStepFwd" title="Next Frame (→)">⏭</button>
+          </div>
+
+          <div class="transport-right">
+            <span class="duck-live-badge" id="duckLiveBadge">BG 100%</span>
+            <button class="t-btn" id="btnMutePreview" title="Mute / Unmute Preview">🔊</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE: CAPCUT CONTEXT INSPECTOR -->
+      <aside class="pane pane-inspector">
+        <div class="inspector-tabs" id="inspectorTabs">
+          <button class="itab active" data-itab="video">Video</button>
+          <button class="itab" data-itab="audio">Audio</button>
+          <button class="itab" data-itab="captions">Captions</button>
+          <button class="itab" data-itab="adjust">Adjust</button>
+        </div>
+
+        <div class="inspector-body">
+          <!-- INSPECTOR: VIDEO -->
+          <div class="iview active" id="iview-video">
+            <div class="insp-group">
+              <div class="insp-title">Transform &amp; Crop (setsar=1)</div>
+              <div class="slider-row">
+                <label>Scale</label>
+                <input type="range" id="inspScale" min="50" max="200" value="100" />
+                <span id="valScale">100%</span>
+              </div>
+              <div class="slider-row">
+                <label>Position X</label>
+                <input type="range" id="inspPosX" min="-300" max="300" value="0" />
+                <span id="valPosX">0</span>
+              </div>
+              <div class="slider-row">
+                <label>Position Y</label>
+                <input type="range" id="inspPosY" min="-300" max="300" value="0" />
+                <span id="valPosY">0</span>
+              </div>
+              <div class="slider-row">
+                <label>Rotation</label>
+                <input type="range" id="inspRotate" min="-180" max="180" value="0" />
+                <span id="valRotate">0°</span>
+              </div>
+              <div class="slider-row">
+                <label>Opacity</label>
+                <input type="range" id="inspOpacity" min="0" max="100" value="100" />
+                <span id="valOpacity">100%</span>
+              </div>
+            </div>
+
+            <div class="insp-group">
+              <div class="insp-title">Speed</div>
+              <div class="slider-row">
+                <label>Clip Speed</label>
+                <input type="range" id="inspSpeed" min="0.5" max="2.0" step="0.05" value="1.0" />
+                <span id="valSpeed">1.00x</span>
+              </div>
+              <button class="btn-ghost-sm full-w" id="btnResetTransform">Reset Video Properties</button>
+            </div>
+          </div>
+
+          <!-- INSPECTOR: AUDIO & SIDECHAIN DUCKING -->
+          <div class="iview" id="iview-audio">
+            <div class="insp-group">
+              <div class="insp-title">Volume Mixer</div>
+              <div class="slider-row">
+                <label>Khmer VO</label>
+                <input type="range" id="inspVoVol" min="0" max="200" value="100" />
+                <span id="valVoVol">100%</span>
+              </div>
+              <div class="slider-row">
+                <label>BG Audio</label>
+                <input type="range" id="inspBgVol" min="0" max="100" value="18" />
+                <span id="valBgVol">18%</span>
+              </div>
+            </div>
+
+            <div class="insp-group">
+              <div class="insp-title">Sidechain Ducking (FFmpeg)</div>
+              <label class="toggle-row">
+                <input type="checkbox" id="inspDuckEnabled" checked />
+                <span>Auto-Duck BG Audio when Khmer VO speaks</span>
+              </label>
+              <div class="slider-row">
+                <label>Threshold</label>
+                <input type="range" id="inspDuckThresh" min="0.01" max="0.2" step="0.01" value="0.03" />
+                <span id="valDuckThresh">0.03</span>
+              </div>
+              <div class="slider-row">
+                <label>Ratio</label>
+                <input type="range" id="inspDuckRatio" min="2" max="20" step="1" value="8" />
+                <span id="valDuckRatio">8:1</span>
+              </div>
+              <div class="slider-row">
+                <label>Attack</label>
+                <input type="range" id="inspDuckAttack" min="5" max="100" step="5" value="20" />
+                <span id="valDuckAttack">20ms</span>
+              </div>
+              <div class="slider-row">
+                <label>Release</label>
+                <input type="range" id="inspDuckRelease" min="50" max="600" step="25" value="250" />
+                <span id="valDuckRelease">250ms</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- INSPECTOR: KHMER CAPTIONS & GATE -->
+          <div class="iview" id="iview-captions">
+            <div class="insp-group">
+              <div class="insp-title">
+                Selected Caption (Zero-Drift)
+                <span class="gate-pill pass" id="inspGateBadge">✓ PASS</span>
+              </div>
+              <div class="locked-tc" id="inspLockedTc">🔒 00:00:01,000 → 00:00:03,500</div>
+              <textarea id="inspCaptionText" rows="3" placeholder="ជ្រើសរើសឃ្លា Subtitle លើ Timeline ដើម្បីកែ..."></textarea>
+              <div class="btn-row-2">
+                <button class="btn-emerald-sm" id="btnInspFixTens">Auto-Fix Tens</button>
+                <button class="btn-cyan-sm" id="btnInspRegenVoice">🔊 Regen Voice</button>
+              </div>
+              <div class="gate-detail" id="inspGateDetail">Layer 1–4 OK: Khmer Unicode · No Thai · No CJK</div>
+            </div>
+
+            <div class="insp-group">
+              <div class="insp-title">Subtitle Styling (ASS Burn-In)</div>
+              <div class="slider-row">
+                <label>Font Size</label>
+                <input type="range" id="inspFontSize" min="28" max="84" value="58" />
+                <span id="valFontSize">58px</span>
+              </div>
+              <div class="slider-row">
+                <label>Bottom Y</label>
+                <input type="range" id="inspMarginV" min="40" max="420" value="240" />
+                <span id="valMarginV">240</span>
+              </div>
+              <div class="color-row">
+                <label>Text Color <input type="color" id="inspTextColor" value="#ffffff" /></label>
+                <label>Outline <input type="color" id="inspOutlineColor" value="#090d1a" /></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- INSPECTOR: COLOR ADJUSTMENT -->
+          <div class="iview" id="iview-adjust">
+            <div class="insp-group">
+              <div class="insp-title">Color Grading (FFmpeg eq)</div>
+              <div class="slider-row">
+                <label>Brightness</label>
+                <input type="range" id="inspBright" min="-0.4" max="0.4" step="0.02" value="0" />
+                <span id="valBright">0.00</span>
+              </div>
+              <div class="slider-row">
+                <label>Contrast</label>
+                <input type="range" id="inspContrast" min="0.5" max="1.8" step="0.02" value="1.0" />
+                <span id="valContrast">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>Saturation</label>
+                <input type="range" id="inspSat" min="0.0" max="2.0" step="0.02" value="1.0" />
+                <span id="valSat">1.00</span>
+              </div>
+              <button class="btn-ghost-sm full-w" id="btnResetAdjust">Reset Adjustments</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ==================== BOTTOM CAPCUT MULTI-TRACK TIMELINE ==================== -->
+    <section class="timeline-dock">
+      <div class="tl-toolbar">
+        <div class="tl-tools-left">
+          <button class="tl-btn active" id="toolSelect" title="Select Tool (A)">↖ Select</button>
+          <button class="tl-btn" id="btnSplitClip" title="Split Clip at Playhead (Ctrl+B)">✂ Split</button>
+          <button class="tl-btn" id="btnDeleteSelected" title="Delete Selected (Del)">🗑 Delete</button>
+          <button class="tl-btn" id="btnDuplicateClip" title="Duplicate Selected (Ctrl+D)">⧉ Duplicate</button>
+          <span class="tl-sep"></span>
+          <button class="tl-btn" id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+          <button class="tl-btn" id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+          <span class="tl-sep"></span>
+          <button class="tl-btn accent-emerald" id="btnTlAutoCaption" title="Run AI Drama ASR + Khmer Translate">💬 Auto Captions (AI)</button>
+          <button class="tl-btn accent-amber" id="btnTlAutoVoice" title="Generate Edge-TTS Khmer VO">🎙 Edge-TTS Dub</button>
+        </div>
+
+        <div class="tl-tools-right">
+          <button class="tl-btn active" id="btnMagnet" title="Main Track Magnet">🧲</button>
+          <button class="tl-btn active" id="btnSnap" title="Auto Snapping">⊞</button>
+          <button class="tl-btn" id="btnZoomOut" title="Zoom Out">−</button>
+          <input type="range" id="tlZoomSlider" min="35" max="160" value="75" class="zoom-slider" />
+          <button class="tl-btn" id="btnZoomIn" title="Zoom In">+</button>
+          <button class="tl-btn" id="btnZoomFit" title="Fit Timeline">Fit</button>
+        </div>
+      </div>
+
+      <div class="tl-workspace">
+        <!-- Track Headers -->
+        <div class="tl-headers">
+          <div class="tl-header-ruler">TRACKS</div>
+          <div class="tl-track-head" data-track="captions">
+            <span class="th-badge th-cap">T</span>
+            <span class="th-name">Khmer SRT</span>
+            <button class="th-icon" data-toggle-track="captions" title="Toggle Visibility">👁</button>
+          </div>
+          <div class="tl-track-head" data-track="fx">
+            <span class="th-badge th-fx">FX</span>
+            <span class="th-name">Stickers/FX</span>
+            <button class="th-icon" data-toggle-track="fx" title="Toggle Visibility">👁</button>
+          </div>
+          <div class="tl-track-head main-track" data-track="video">
+            <span class="th-badge th-vid">V1</span>
+            <span class="th-name">Main Video</span>
+            <button class="th-icon" data-toggle-track="video" title="Toggle Video">👁</button>
+          </div>
+          <div class="tl-track-head" data-track="vo">
+            <span class="th-badge th-vo">A1</span>
+            <span class="th-name">Khmer VO</span>
+            <button class="th-icon" data-mute-track="vo" title="Mute VO">🔊</button>
+          </div>
+          <div class="tl-track-head" data-track="bg">
+            <span class="th-badge th-bg">A2</span>
+            <span class="th-name">BG 18% Duck</span>
+            <button class="th-icon" data-mute-track="bg" title="Mute BG">🔊</button>
+          </div>
+        </div>
+
+        <!-- Scrollable Multi-Track Canvas -->
+        <div class="tl-scroll" id="tlScroll">
+          <div class="tl-canvas" id="tlCanvas">
+            <div class="tl-ruler" id="tlRuler"></div>
+            <div class="tl-lane lane-captions" id="lane-captions"></div>
+            <div class="tl-lane lane-fx" id="lane-fx"></div>
+            <div class="tl-lane lane-video" id="lane-video"></div>
+            <div class="tl-lane lane-vo" id="lane-vo"></div>
+            <div class="tl-lane lane-bg" id="lane-bg"></div>
+            <div class="playhead" id="playhead">
+              <div class="playhead-head"></div>
+              <div class="playhead-line"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== CAPCUT EXPORT MODAL ==================== -->
+  <div class="modal-backdrop hidden" id="exportModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Export Video · CapCut × AI Drama Pro</h3>
+        <button class="modal-close" id="btnCloseExport">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="export-grid">
+          <div class="field-row">
+            <label>Title</label>
+            <input id="expTitle" type="text" value="Ep01_SecretContract_KhmerDub" />
+          </div>
+          <div class="field-row">
+            <label>Resolution &amp; Aspect</label>
+            <select id="expAspect">
+              <option value="9:16" selected>1080×1920 (9:16 setsar=1, No Blur Bar)</option>
+              <option value="16:9">1920×1080 (16:9 Landscape)</option>
+              <option value="1:1">1080×1080 (1:1 Square)</option>
+              <option value="4:5">1080×1350 (4:5 Feed)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Codec &amp; HW Probe</label>
+            <select id="expEncoder">
+              <option value="" selected>Auto Probe (NVENC → QSV → AMF → libx264)</option>
+              <option value="h264_nvenc">NVIDIA NVENC (H.264)</option>
+              <option value="h264_qsv">Intel QuickSync (QSV)</option>
+              <option value="h264_amf">AMD AMF</option>
+              <option value="libx264">CPU libx264 (bt709 yuv420p)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Bitrate &amp; Audio</label>
+            <select id="expBitrate">
+              <option value="8000k" selected>8000k High · bt709 · AAC 192k +faststart</option>
+              <option value="12000k">12000k Ultra · bt709 · AAC 192k +faststart</option>
+              <option value="5000k">5000k Standard · bt709 · AAC 192k</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Khmer ASS Subtitle Burn-In</label>
+            <select id="expSubPreset">
+              <option value="m4u_drama" selected>Burn-In · M4U Drama</option>
+              <option value="neon_amber">Burn-In · Neon Amber</option>
+              <option value="tiktok_box">Burn-In · TikTok Box</option>
+              <option value="cinema_clean">Burn-In · Cinema Clean</option>
+              <option value="off">Off (No Burn-In)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Audio Mixing</label>
+            <div class="static-pill">Sidechain Duck 18% BG + 100% Khmer VO PCM</div>
+          </div>
+        </div>
+
+        <div class="ffmpeg-preview-wrap">
+          <div class="insp-title">Compiled FFmpeg Command Preview</div>
+          <pre id="expFfmpegPreview" class="ffmpeg-code"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost-sm" id="btnCopyFfmpeg">Copy FFmpeg Cmd</button>
+        <button class="btn-ghost-sm" id="btnExportProjectJson">Download .drama.json</button>
+        <button class="btn-export-cyan" id="btnConfirmExport">🚀 Export .MP4</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SHORTCUTS MODAL ==================== -->
+  <div class="modal-backdrop hidden" id="shortcutsModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>CapCut Keyboard Shortcuts</h3>
+        <button class="modal-close" id="btnCloseShortcuts">✕</button>
+      </div>
+      <div class="modal-body shortcuts-list">
+        <div><kbd>Space</kbd><span>Play / Pause Preview</span></div>
+        <div><kbd>Ctrl + B</kbd><span>Split Selected Clip at Playhead</span></div>
+        <div><kbd>Delete</kbd><span>Delete Selected Clip / Caption</span></div>
+        <div><kbd>Ctrl + D</kbd><span>Duplicate Selected Clip</span></div>
+        <div><kbd>Ctrl + Z</kbd><span>Undo</span></div>
+        <div><kbd>Ctrl + Y</kbd><span>Redo</span></div>
+        <div><kbd>← / →</kbd><span>Step Backward / Forward 0.1s</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="app.js"></script>
+</body>
+</html>

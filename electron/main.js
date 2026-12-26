@@ -22,12 +22,12 @@ function resolvePythonBin() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 960,
-    minHeight: 680,
-    backgroundColor: "#090d1a",
-    title: "AI Drama Dubber Pro — M4U Architecture",
+    width: 1440,
+    height: 880,
+    minWidth: 1120,
+    minHeight: 700,
+    backgroundColor: "#0d0e11",
+    title: "CapCut × AI Drama Studio Pro — M4U Dubbing Architecture",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -35,7 +35,7 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
+  mainWindow.loadFile(path.join(PROJECT_ROOT, "capcut_studio", "index.html"));
 }
 
 app.whenReady().then(() => {

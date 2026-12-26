@@ -5,6 +5,7 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
+    "studio": "python3 server/studio_api.py --port 8765",
     "demo": "python3 run_demo.py",
     "editor": "python3 ui/companion_editor.py",
     "download-models": "python3 scripts/download_models.py"

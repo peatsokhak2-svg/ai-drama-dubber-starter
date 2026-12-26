@@ -80,10 +80,24 @@ python3 -m pipeline.orchestrator path/to/episode01.mp4 \
   --burn-subtitles \
   --subtitle-preset m4u_drama
 
-# 5. បើក Companion Editor UI (PySide6)
+# 5. បើក CapCut × AI Drama Studio Pro (Web/Browser Mode ភ្ជាប់ Python API ផ្ទាល់)
+python3 server/studio_api.py --port 8765
+# ឬប្រើ npm run studio រួចបើក http://127.0.0.1:8765
+
+# 6. បើក Companion Editor UI (PySide6)
 python3 ui/companion_editor.py build/episode01.km.srt
 
-# 6. បើក Electron Desktop Shell
+# 7. បើក Electron Desktop App (CapCut × AI Drama Studio Pro)
 npm install
 npm start
 ```
+
+## CapCut × AI Drama Studio Pro (`capcut_studio/` + `server/studio_api.py`)
+
+- **100% CapCut Desktop 4-Pane Workspace**:
+  - **Left Library (9 Tabs)**: `Media` (Drag & Drop import), `AI Drama` (4-Engine Auto-Dub), `Audio` (Sidechain Ducking 18% + SFX), `Text` (4 Khmer ASS Presets + Auto-Fix Tens), `Stickers`, `Effects`, `Transitions`, `Filters` (Teal & Orange, Warm Romance, Cold Thriller, B&W Noir), `Glossary` (`series_glossary.json`)។
+  - **Center Live Player**: 9:16 / 16:9 / 1:1 / 4:5 preview, TikTok/Reels Safe-Zone guide, Live Khmer ASS Subtitle Overlay, និង Real-Time Sidechain Ducking Audio Meter (`VO` vs `BG`)។
+  - **Right Context Inspector**: Video Transform/Speed, Audio & Sidechain Ducking sliders, Zero-Drift Khmer Caption Editor + 4-Layer Gate badge, និង Color Grading (`Brightness / Contrast / Saturation`)។
+  - **Bottom 5-Track Magnetic Timeline**: `T` Khmer SRT, `FX` Stickers/Effects, `V1` Main Video (Drag, Left/Right Trim, **Split `Ctrl+B`**, Duplicate, Undo/Redo), `A1` Khmer VO PCM, `A2` Original BG Audio with visual ducking dips!
+  - **Timeline FFmpeg Exporter** ([pipeline/studio_exporter.py](pipeline/studio_exporter.py)): បម្លែង Multi-clip Timeline + LUT Filter + Khmer `.ass` + Sidechain Ducking ទៅជា FFmpeg Export 9:16 `bt709` `H.264 8000k` ពេញលេញ។
+

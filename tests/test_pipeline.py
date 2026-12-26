@@ -162,5 +162,77 @@ class TestSubtitleStylerAndDownloader(unittest.TestCase):
             self.assertTrue(is_sensevoice_installed(d))
 
 
+class TestCapCutStudioIntegration(unittest.TestCase):
+    def test_multi_clip_timeline_ffmpeg_export_cmd(self) -> None:
+        from pipeline.studio_exporter import TimelineProject, build_timeline_ffmpeg_command, write_project_ass
+
+        proj = TimelineProject.from_dict(
+            {
+                "name": "Ep01_CapCut_AI",
+                "aspect_ratio": "9:16",
+                "fps": 30,
+                "video_clips": [
+                    {"id": "v1", "src": "scene1.mp4", "trim_start": 0.0, "trim_end": 4.0, "timeline_start": 0.0, "speed": 1.0, "filter_preset": "teal_orange"},
+                    {"id": "v2", "src": "scene2.mp4", "trim_start": 1.0, "trim_end": 5.0, "timeline_start": 4.0, "speed": 1.25, "brightness": 0.05},
+                ],
+                "vo_wav": "build/ep01_vo_44k1.wav",
+                "captions": [
+                    {"id": 1, "start": 0.5, "end": 3.2, "text": "ថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!"},
+                ],
+                "burn_subtitles": True,
+                "subtitle_preset": "m4u_drama",
+                "bg_volume": 0.18,
+                "vo_volume": 1.0,
+                "ducking_enabled": True,
+                "encoder": "libx264",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            ass_file = write_project_ass(proj, Path(tmp) / "ep01.ass")
+            self.assertIsNotNone(ass_file)
+            assert ass_file is not None
+            self.assertTrue(ass_file.exists())
+
+            cmd = build_timeline_ffmpeg_command(proj, Path(tmp) / "out.mp4", ass_path=ass_file)
+            cmd_str = " ".join(cmd)
+            self.assertIn("concat=n=2:v=1:a=1", cmd_str)
+            self.assertIn("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1", cmd_str)
+            self.assertIn("sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250", cmd_str)
+            self.assertIn("ass='", cmd_str)
+            self.assertIn("-colorspace bt709", cmd_str)
+            self.assertIn("+faststart", cmd_str)
+
+    def test_studio_api_endpoints_live(self) -> None:
+        import json
+        import threading
+        import urllib.request
+        from server.studio_api import start_server
+
+        srv = start_server("127.0.0.1", 0)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bootstrap", timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("config", data)
+                self.assertIn("glossary", data)
+                self.assertIn("m4u_drama", data["subtitle_presets"])
+
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/khmer-gate/validate",
+                data=json.dumps({"lines": [{"id": 1, "text": "បីសិបលាន"}]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(res["results"][0]["valid"])
+                self.assertEqual(res["results"][0]["fixed_text"], "សាមសិបលាន")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
