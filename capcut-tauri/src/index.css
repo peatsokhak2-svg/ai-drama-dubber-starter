@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  .dark {
+    --background: 225 16% 5%;
+    --foreground: 222 40% 96%;
+    --card: 228 14% 9%;
+    --card-foreground: 222 40% 96%;
+    --primary: 190 100% 50%;
+    --primary-foreground: 205 60% 6%;
+    --secondary: 226 15% 15%;
+    --secondary-foreground: 222 40% 96%;
+    --muted: 226 14% 14%;
+    --muted-foreground: 222 16% 64%;
+    --accent: 226 16% 18%;
+    --accent-foreground: 222 40% 96%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 226 15% 19%;
+    --input: 226 15% 21%;
+    --ring: 190 100% 50%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}
+
+/* Subtle custom dark scrollbars matching CapCut Desktop */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0c0f;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b2f3d;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d4356;
+}

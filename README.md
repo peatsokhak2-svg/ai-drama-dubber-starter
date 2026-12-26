@@ -80,20 +80,31 @@ python3 -m pipeline.orchestrator path/to/episode01.mp4 \
   --burn-subtitles \
   --subtitle-preset m4u_drama
 
-# 5. បើក 100% Native Desktop App (PySide6/Qt6 សុទ្ធ — គ្មាន Web / គ្មាន Electron!)
+# 5. បើក Tauri v2 + React + TypeScript + Tailwind CSS + shadcn/ui + Framer Motion Desktop App
+cd capcut-tauri
+npm install
+npm run tauri:dev      # ដំណើរការ Dev Desktop App
+npm run tauri:build    # Build ជា .exe / .dmg / .AppImage
+
+# 6. បើក 100% Native Desktop App (PySide6/Qt6 សុទ្ធ — គ្មាន Web!)
 python3 run_studio.py
 # ឬបើកជាមួយវីដេអូភ្លាម: python3 run_studio.py path/to/episode01.mp4
 
-# 6. បើក CapCut × AI Drama Studio (Web/Browser Mode ភ្ជាប់ Python API ផ្ទាល់)
+# 7. បើក CapCut × AI Drama Studio (Web/Browser Mode ភ្ជាប់ Python API ផ្ទាល់)
 python3 server/studio_api.py --port 8765
 
-# 7. បើក Companion Subtitle Editor UI (PySide6)
+# 8. បើក Companion Subtitle Editor UI (PySide6)
 python3 ui/companion_editor.py build/episode01.km.srt
-
-# 8. បើក Electron Desktop App (ជម្រើសបន្ថែម)
-npm install
-npm start
 ```
+
+## Tauri v2 + React + TypeScript + Tailwind + shadcn/ui + Framer Motion (`capcut-tauri/`)
+
+- **Rust Native Backend (`capcut-tauri/src-tauri/src/lib.rs`)**:
+  - Commands: `load_studio_config`, `save_glossary`, `check_models_status`, `scan_batch_folders`, `run_python_engine`, `cancel_active_job`, `export_timeline_mp4`។
+  - Stream Progress ផ្ទាល់ពី Python 4-Engine & Batch Multi-Folder មក React តាម Tauri Events (`pipeline-progress`, `pipeline-log`, `pipeline-done`)។
+- **Modern Frontend (`capcut-tauri/src/`)**:
+  - **React 18 + TypeScript (Strict)** + **Tailwind CSS** + **shadcn/ui (Radix Primitives)** + **Framer Motion** (`layoutId` Mode Switcher, Tab Transitions, Live Audio Ducking Meters, Animated Toasts)។
+  - គាំទ្រពេញលេញ៖ 5-Track CapCut Magnetic Timeline, WebAudio Dual-Track Sidechain Ducking Preview, 1-Click 4-Engine Auto-Dub, 1-Click Single/Multi-Folder Batch Queue, 4-Layer Khmer Gate, និង FFmpeg Export Dialog។
 
 ## 100% Native Desktop Studio (`ui/native_studio/` + `run_studio.py`) — PySide6/Qt6 សុទ្ធ គ្មាន Web
 
