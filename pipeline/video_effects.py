@@ -359,7 +359,7 @@ def build_logo_overlay_chain(
         x_expr = base_x
         y_expr = f"{base_y}+10*sin(2*PI*t/2.6)"
     elif style == "pulse_glow":
-        logo_ops.append(f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(0.78+0.22*sin(2*PI*t/1.8))'")
+        logo_ops.append("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(0.78+0.22*sin(2*PI*T/1.8))'")
         x_expr = base_x
         y_expr = base_y
     elif style == "slide_bounce":
