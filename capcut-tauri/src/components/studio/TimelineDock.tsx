@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Magnet,
+  Megaphone,
   MessageSquareText,
   Mic,
   Redo2,
@@ -18,12 +19,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { validateKhmerLine } from "@/lib/khmerGate";
-import type { DuckingConfig, FxClip, KhmerCaption, SelectionState, VideoClip } from "@/lib/types";
+import type { AdBreakItem, DuckingConfig, FxClip, KhmerCaption, SelectionState, VideoClip } from "@/lib/types";
 
 interface TimelineDockProps {
   videoClips: VideoClip[];
   captions: KhmerCaption[];
   fxClips: FxClip[];
+  adBreaks: AdBreakItem[];
   playhead: number;
   totalDuration: number;
   pixelsPerSec: number;
@@ -46,6 +48,7 @@ interface TimelineDockProps {
   onRedo: () => void;
   onAutoCaptions: () => void;
   onAutoVoice: () => void;
+  onOpenAdsTab: () => void;
   onUpdateClipDrag: (id: string, patch: Partial<VideoClip>, pushUndo?: boolean) => void;
 }
 
@@ -57,6 +60,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   videoClips,
   captions,
   fxClips,
+  adBreaks,
   playhead,
   totalDuration,
   pixelsPerSec,
@@ -79,6 +83,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onRedo,
   onAutoCaptions,
   onAutoVoice,
+  onOpenAdsTab,
   onUpdateClipDrag,
 }) => {
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -172,6 +177,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <Button variant="outline" size="xs" onClick={onAutoVoice} className="border-amber-500/40 bg-amber-500/10 text-amber-300">
             <Mic className="h-3 w-3" /> Edge-TTS Dub
           </Button>
+          <Button variant="outline" size="xs" onClick={onOpenAdsTab} className="border-rose-500/40 bg-rose-500/10 text-rose-300">
+            <Megaphone className="h-3 w-3" /> + Ad Break ({adBreaks.length})
+          </Button>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -216,7 +224,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     className={`absolute bottom-0 w-px ${s % tickStep === 0 ? "h-3 bg-slate-500" : "h-1.5 bg-slate-700"}`}
                   />
                   {s % tickStep === 0 && (
-                    <span style={{ left: s * pixelsPerSec + 3 }} className="absolute top-0.5 font-mono text-[9.5px] text-muted-foreground">
+                    <span style={{ left: s * pixelsPerSec + 3 }} className="absolute top-0.5 font-mono text-[9.5px] tabular-nums text-muted-foreground">
                       {String(Math.floor(s / 60)).padStart(2, "0")}:{String(s % 60).padStart(2, "0")}
                     </span>
                   )}
@@ -292,8 +300,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       onMouseDown={(e) => startDragClip(e, clip, "trimL")}
                       className={`absolute bottom-0 left-0 top-0 w-1.5 cursor-ew-resize ${isSel ? "bg-capcut-cyan" : "hover:bg-capcut-cyan/60"}`}
                     />
-                    <div className="truncate text-[11px] font-bold">🎬 {clip.name}</div>
-                    <div className="truncate font-mono text-[9.5px] text-sky-200/75">
+                    <div className="truncate text-[11px] font-bold">
+                      🎬 {clip.name} {clip.flipH ? "⇄" : ""}
+                    </div>
+                    <div className="truncate font-mono text-[9.5px] tabular-nums text-sky-200/75">
                       {d.toFixed(2)}s · {clip.speed.toFixed(2)}x · {clip.filterPreset}
                     </div>
                     <div
@@ -319,7 +329,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     style={{ left: cap.start * pixelsPerSec, width: Math.max(26, (cap.end - cap.start) * pixelsPerSec) }}
                     className="absolute bottom-1 top-1 flex items-center overflow-hidden rounded-md border border-emerald-500/60 bg-gradient-to-r from-[#0b4f3a] to-[#083829] px-2 cursor-pointer"
                   >
-                    <span className="truncate font-mono text-[10px] font-bold text-emerald-100">
+                    <span className="truncate font-mono text-[10px] font-bold tabular-nums text-emerald-100">
                       🎙 {voiceShort} · {cap.atempo.toFixed(2)}x
                     </span>
                   </div>
@@ -347,8 +357,31 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               </div>
             </div>
 
-            {/* Signature CapCut Cyan Playhead Needle */}
-            <div style={{ left: playhead * pixelsPerSec }} className="pointer-events-none absolute bottom-0 top-0 z-20">
+            {/* Rose Ads Breaks Vertical Splice Markers */}
+            {adBreaks.map((ad) => (
+              <div
+                key={ad.id}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onPlayheadChange(ad.insertAtSec);
+                  onOpenAdsTab();
+                }}
+                style={{ transform: `translate3d(${ad.insertAtSec * pixelsPerSec}px, 0, 0)` }}
+                className="absolute bottom-0 top-0 z-15 cursor-pointer"
+                title={`Ad Break: ${ad.label} @ ${ad.insertAtSec.toFixed(1)}s`}
+              >
+                <div className=" -translate-x-1/2 rounded-b bg-rose-500 px-1.5 py-0.5 font-mono text-[8.5px] font-black text-white shadow">
+                  AD
+                </div>
+                <div className="h-full w-[1.5px] bg-rose-500/80" />
+              </div>
+            ))}
+
+            {/* Signature GPU-Accelerated CapCut Cyan Playhead Needle */}
+            <div
+              style={{ transform: `translate3d(${playhead * pixelsPerSec}px, 0, 0)` }}
+              className="pointer-events-none absolute bottom-0 left-0 top-0 z-20 will-change-transform"
+            >
               <div
                 onMouseDown={startScrub}
                 className="pointer-events-auto h-3.5 w-3 -translate-x-1.5 cursor-ew-resize bg-capcut-cyan [clip-path:polygon(0_0,100%_0,100%_60%,50%_100%,0_60%)]"

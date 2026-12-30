@@ -125,7 +125,7 @@ class TestSubtitleStylerAndDownloader(unittest.TestCase):
         self.assertEqual(seconds_to_ass_time(61.25), "0:01:01.25")
 
     def test_ass_presets_and_burn_in_filter(self) -> None:
-        self.assertSetEqual(set(SUBTITLE_PRESETS.keys()), {"m4u_drama", "neon_amber", "tiktok_box", "cinema_clean"})
+        self.assertTrue({"m4u_drama", "neon_amber", "tiktok_box", "cinema_clean"}.issubset(SUBTITLE_PRESETS.keys()))
         srt_text = "1\n00:00:01,000 --> 00:00:03,500\nថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!\n"
         items, _ = parse_srt(srt_text)
         style = resolve_subtitle_style("tiktok_box")
@@ -356,6 +356,193 @@ class TestHardenedLicenseAndEngineEntry(unittest.TestCase):
             tampered = token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")
             with self.assertRaises(Exception):
                 verify_license_token_py(pub_hex, tampered, hwid)
+
+
+class TestParaformerAndChineseOCR(unittest.TestCase):
+    def test_zero_word_drop_vad_pad_merge_and_overlap_split(self) -> None:
+        import importlib
+
+        mod_asr = importlib.import_module("pipeline.01_transcribe")
+        sr = 16000
+        # 20 seconds of synthetic samples
+        samples = [0.05] * (20 * sr)
+        raw_segs = [
+            (1.0, 2.0, samples[1 * sr : 2 * sr]),
+            (2.2, 3.0, samples[22 * sr // 10 : 3 * sr]),  # micro-gap 0.2s -> should merge
+            (5.0, 19.5, samples[5 * sr : 195 * sr // 10]),  # 14.5s -> should split with overlap
+        ]
+        out = mod_asr.pad_and_merge_vad_segments(
+            raw_segs,
+            samples,
+            sample_rate=sr,
+            pre_pad_sec=0.18,
+            post_pad_sec=0.22,
+            merge_gap_sec=0.30,
+            max_seg_sec=10.0,
+            overlap_sec=0.40,
+        )
+        # First two segments merge into one padded span starting at 0.82s
+        self.assertAlmostEqual(out[0][0], 0.82, places=2)
+        self.assertAlmostEqual(out[0][1], 3.22, places=2)
+        # Long segment splits into 2 overlapping windows
+        self.assertGreaterEqual(len(out), 3)
+        self.assertGreater(out[1][1], out[2][0])  # overlap verified
+
+    def test_ocr_merge_and_asr_fusion(self) -> None:
+        from pipeline.ocr_scanner import fuse_asr_and_ocr_subtitles, merge_ocr_observations
+        from pipeline.srt_utils import SubtitleItem
+
+        obs = [
+            (1.0, "老板，这份合同三千万！"),
+            (1.5, "老板，这份合同三千万！"),
+            (2.0, "老板，这份合同三千万！"),
+            (4.0, "没有我的允许不准进来！"),
+        ]
+        merged = merge_ocr_observations(obs, fps=2.0)
+        self.assertEqual(len(merged), 2)
+        self.assertIn("三千万", merged[0].text)
+
+        asr_only = [SubtitleItem(id=1, start="00:00:01,000", end="00:00:02,600", text="老板，这份合同三千万！")]
+        fused = fuse_asr_and_ocr_subtitles(asr_only, merged)
+        # Second OCR cue had no overlapping ASR line -> must be fused without dropping!
+        self.assertEqual(len(fused), 2)
+        self.assertIn("不准进来", fused[1].text)
+
+
+class TestSafeGeminiMultiKeyPool(unittest.TestCase):
+    def test_pool_rotation_429_cooldown_and_401_circuit_breaker(self) -> None:
+        from pipeline.gemini_account_pool import GeminiKeyPool, GeminiKeyProfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = Path(tmp) / "pool_state.json"
+            profiles = [
+                GeminiKeyProfile("p1", "Gmail #1", "AIzaSySecretKeyOne111111", rpm_limit=10, rpd_limit=500, min_delay_sec=0.0),
+                GeminiKeyProfile("p2", "Gmail #2", "AIzaSySecretKeyTwo222222", rpm_limit=10, rpd_limit=500, min_delay_sec=0.0),
+            ]
+            pool = GeminiKeyPool(profiles=profiles, state_path=state_file, cooldown_base_sec=30.0, enable_jitter=False)
+
+            first = pool.acquire()
+            self.assertEqual(first.profile_id, "p1")
+            # Simulate HTTP 429 on p1 -> enters cooldown, next acquire rotates to p2
+            act_429 = pool.report_http_error("p1", 429, "Resource exhausted")
+            self.assertEqual(act_429, "cooldown")
+            second = pool.acquire()
+            self.assertEqual(second.profile_id, "p2")
+
+            # Simulate HTTP 401 on p2 -> immediate circuit breaker pause
+            act_401 = pool.report_http_error("p2", 401, "API key invalid")
+            self.assertEqual(act_401, "paused")
+            health = pool.get_pool_health()
+            self.assertEqual(health["paused_keys"], 1)
+
+            # Verify raw API keys are NEVER written to persistent state file
+            saved_txt = state_file.read_text(encoding="utf-8")
+            self.assertNotIn("AIzaSySecretKeyOne", saved_txt)
+            self.assertNotIn("AIzaSySecretKeyTwo", saved_txt)
+
+
+class TestKaraokeAndVideoEffects(unittest.TestCase):
+    def test_khmer_karaoke_ass_all_10_presets(self) -> None:
+        from pipeline.srt_utils import SubtitleItem
+        from pipeline.subtitle_styler import SUBTITLE_PRESETS, build_ass_content, resolve_subtitle_style, split_khmer_karaoke_tokens
+
+        self.assertGreaterEqual(len(SUBTITLE_PRESETS), 10)
+        tokens = split_khmer_karaoke_tokens("ថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!")
+        self.assertGreaterEqual(len(tokens), 2)
+
+        items = [SubtitleItem(id=1, start="00:00:01,000", end="00:00:03,500", text="ថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!")]
+        style = resolve_subtitle_style("karaoke_gold_pop")
+        ass = build_ass_content(items, style)
+        self.assertIn(r"\kf", ass)
+        self.assertIn("ថៅកែ", ass)
+
+    def test_all_blur_border_logo_sponsor_and_ads_splicer(self) -> None:
+        import importlib
+        from pipeline.ads_inserter import AdBreak, build_ads_splice_ffmpeg_cmd
+        from pipeline.video_effects import (
+            BLUR_STYLE_PRESETS,
+            LOGO_ANIMATION_PRESETS,
+            SPONSOR_STYLE_PRESETS,
+            VIDEO_BORDER_PRESETS,
+            build_blur_filter_chain,
+            build_logo_overlay_chain,
+            build_sponsor_lower_third_ass,
+            build_transform_and_border_chain,
+        )
+
+        self.assertEqual(len(BLUR_STYLE_PRESETS), 8)
+        self.assertEqual(len(LOGO_ANIMATION_PRESETS), 6)
+        self.assertEqual(len(SPONSOR_STYLE_PRESETS), 5)
+        self.assertEqual(len(VIDEO_BORDER_PRESETS), 5)
+
+        for style in BLUR_STYLE_PRESETS:
+            chain = ";".join(build_blur_filter_chain("[v0]", "[v1]", 1080, 1920, {"enabled": True, "style": style}))
+            self.assertIn("overlay=", chain)
+
+        border_chain = ";".join(
+            build_transform_and_border_chain(
+                "[0:v]",
+                "[v_b]",
+                1080,
+                1920,
+                {
+                    "flip_h": True,
+                    "crop": {"enabled": True, "x": 0.05, "y": 0.05, "w": 0.9, "h": 0.9},
+                    "video_border": {"preset": "double_frame_gold"},
+                },
+            )
+        )
+        self.assertIn("hflip", border_chain)
+        self.assertIn("split=2", border_chain)
+        self.assertIn("overlay=(W-w)/2:(H-h)/2", border_chain)
+
+        for l_style in LOGO_ANIMATION_PRESETS:
+            logo_chain = ";".join(build_logo_overlay_chain("[v0]", 2, "[v1]", 1080, 1920, {"style": l_style}))
+            self.assertIn("[2:v]", logo_chain)
+
+        for s_style in SPONSOR_STYLE_PRESETS:
+            sp_ass = build_sponsor_lower_third_ass(
+                {"enabled": True, "style": s_style, "sponsor_name": "Angkor VIP", "tagline": "ទាក់ទងផ្សាយពាណិជ្ជកម្ម"},
+                total_duration_sec=60.0,
+            )
+            self.assertIn("Angkor VIP", sp_ass)
+            self.assertIn(r"\move(", sp_ass)
+
+        # Ads Breaks Splicer command (Pre-roll + Mid-roll)
+        ads_cmd = " ".join(
+            build_ads_splice_ffmpeg_cmd(
+                "main.mp4",
+                [
+                    AdBreak(ad_path="pre_ad.mp4", insert_at_sec=0.0, max_duration_sec=5.0),
+                    AdBreak(ad_path="mid_ad.mp4", insert_at_sec=20.0, max_duration_sec=10.0),
+                ],
+                "out_with_ads.mp4",
+                main_duration_sec=45.0,
+            )
+        )
+        self.assertIn("concat=n=4:v=1:a=1", ads_cmd)
+        self.assertIn("setsar=1", ads_cmd)
+
+        # Full render command integration check
+        mod_render = importlib.import_module("pipeline.04_render")
+        cmd = " ".join(
+            mod_render.build_render_command(
+                "ep01.mp4",
+                "vo.wav",
+                "out.mp4",
+                ffmpeg_cfg={"output_width": 1080, "output_height": 1920, "burn_subtitles": False},
+                encoder="libx264",
+                effects_cfg={
+                    "flip_h": True,
+                    "video_border": {"preset": "soft_mirror_blur"},
+                    "blur": {"enabled": True, "style": "neon_frosted"},
+                    "logo": {"enabled": True, "image_path": "logo.png", "style": "float_bob"},
+                },
+            )
+        )
+        self.assertIn("hflip", cmd)
+        self.assertIn("split=2", cmd)
+        self.assertIn("sidechaincompress", cmd)
 
 
 if __name__ == "__main__":

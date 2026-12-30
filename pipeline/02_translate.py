@@ -114,7 +114,7 @@ def call_llm_api(
     user_prompt: str,
     translate_cfg: Dict[str, Any],
 ) -> str:
-    """Call Gemini, OpenAI, or Groq chat completions API using httpx."""
+    """Call Gemini (with Safe Multi-Key Anti-Ban Pool), OpenAI, or Groq API using httpx."""
     try:
         import httpx  # type: ignore
     except ImportError as exc:
@@ -125,13 +125,14 @@ def call_llm_api(
     temperature = float(translate_cfg.get("temperature", 0.2))
 
     if provider == "gemini":
-        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY is not set in .env or environment.")
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            f"?key={api_key}"
-        )
+        from pipeline.gemini_account_pool import get_shared_gemini_pool
+
+        pool_cfg = translate_cfg.get("_gemini_pool_cfg")
+        pool = get_shared_gemini_pool({"gemini_pool": pool_cfg} if isinstance(pool_cfg, dict) else None)
+        max_attempts = max(1, min(len(pool.profiles) + 1, int((pool_cfg or {}).get("max_retries_across_pool", 4))))
+        tried_ids: set[str] = set()
+        last_error: Optional[Exception] = None
+
         body = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -140,12 +141,35 @@ def call_llm_api(
                 "responseMimeType": "application/json",
             },
         }
-        resp = httpx.post(url, json=body, timeout=120.0)
-        resp.raise_for_status()
-        data = resp.json()
-        candidates = data.get("candidates") or []
-        parts = candidates[0]["content"]["parts"] if candidates else []
-        return "".join(str(p.get("text", "")) for p in parts)
+
+        for _ in range(max_attempts):
+            exclude = tried_ids if len(tried_ids) < len(pool.profiles) else set()
+            profile = pool.acquire(exclude_ids=exclude, max_wait_sec=90.0)
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                f"?key={profile.api_key}"
+            )
+            try:
+                resp = httpx.post(url, json=body, timeout=120.0)
+                if resp.status_code >= 400:
+                    action = pool.report_http_error(profile.profile_id, resp.status_code, resp.text[:160])
+                    tried_ids.add(profile.profile_id)
+                    emit_progress(
+                        "translate",
+                        50.0,
+                        f"Gemini key '{profile.label}' HTTP {resp.status_code} -> {action}; rotating safely",
+                    )
+                    resp.raise_for_status()
+                data = resp.json()
+                pool.report_success(profile.profile_id)
+                candidates = data.get("candidates") or []
+                parts = candidates[0]["content"]["parts"] if candidates else []
+                return "".join(str(p.get("text", "")) for p in parts)
+            except Exception as err:
+                last_error = err
+                tried_ids.add(profile.profile_id)
+
+        raise RuntimeError(f"Gemini pool failed after {max_attempts} attempt(s): {last_error}")
 
     # OpenAI / Groq / OpenAI-compatible endpoint
     if provider == "groq":
@@ -319,7 +343,9 @@ def run_translate(
 ) -> Tuple[Path, Dict[str, Any]]:
     """Translate an SRT file to Khmer with Zero-Drift timecode reconstruction."""
     cfg = load_config(config_path)
-    translate_cfg = cfg.get("translate", {})
+    translate_cfg = dict(cfg.get("translate", {}))
+    if isinstance(cfg.get("gemini_pool"), dict):
+        translate_cfg["_gemini_pool_cfg"] = cfg["gemini_pool"]
     g_path = glossary_path or resolve_project_path(
         cfg.get("project", {}).get("glossary_path", "./series_glossary.json")
     )

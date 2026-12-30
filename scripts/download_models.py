@@ -119,6 +119,7 @@ def get_models_status(config_path: Optional[Path] = None) -> Dict[str, object]:
     cfg = load_config(config_path)
     asr_cfg = cfg.get("asr", {})
     sv_dir = resolve_project_path(asr_cfg.get("local_model_dir", "./models/sensevoice"))
+    pf_dir = resolve_project_path(asr_cfg.get("paraformer_model_dir", "./models/paraformer_zh"))
     vad_path = resolve_project_path(asr_cfg.get("silero_vad_model", "./models/silero_vad.onnx"))
 
     return {
@@ -126,6 +127,8 @@ def get_models_status(config_path: Optional[Path] = None) -> Dict[str, object]:
         "sensevoice_installed": is_sensevoice_installed(sv_dir),
         "has_int8_cpu_model": (sv_dir / "model.int8.onnx").exists(),
         "has_fp32_cuda_model": (sv_dir / "model.onnx").exists(),
+        "paraformer_dir": str(pf_dir),
+        "paraformer_installed": is_sensevoice_installed(pf_dir),
         "silero_vad_path": str(vad_path),
         "silero_vad_installed": vad_path.exists() and vad_path.stat().st_size > 100_000,
     }
@@ -136,54 +139,77 @@ def download_all_models(
     force: bool = False,
     skip_sensevoice: bool = False,
     skip_vad: bool = False,
+    include_paraformer: bool = True,
 ) -> Dict[str, object]:
-    """Download Silero VAD and SenseVoice-Small ONNX models into ./models/."""
+    """Download Silero VAD, SenseVoice-Small ONNX, and Paraformer-zh int8 ONNX into ./models/."""
     cfg = load_config(config_path)
     asr_cfg = cfg.get("asr", {})
     sv_dir = resolve_project_path(asr_cfg.get("local_model_dir", "./models/sensevoice"))
+    pf_dir = resolve_project_path(asr_cfg.get("paraformer_model_dir", "./models/paraformer_zh"))
     vad_path = resolve_project_path(asr_cfg.get("silero_vad_model", "./models/silero_vad.onnx"))
 
     # 1. Silero VAD (~2 MB)
     if not skip_vad:
         if vad_path.exists() and vad_path.stat().st_size > 100_000 and not force:
-            emit_progress("models", 15.0, f"Silero VAD already installed: {vad_path.name}")
+            emit_progress("models", 12.0, f"Silero VAD already installed: {vad_path.name}")
         else:
             emit_progress("models", 5.0, "Downloading Silero VAD ONNX model...")
-            download_file_atomic(SILERO_VAD_URL, vad_path, "models", pct_start=5.0, pct_end=15.0)
-            emit_progress("models", 15.0, f"Installed Silero VAD -> {vad_path}")
+            download_file_atomic(SILERO_VAD_URL, vad_path, "models", pct_start=5.0, pct_end=12.0)
+            emit_progress("models", 12.0, f"Installed Silero VAD -> {vad_path}")
 
-    # 2. SenseVoice-Small ONNX (~230 MB compressed)
+    # 2. Paraformer-zh int8 ONNX (Optimized for 8GB RAM / Intel i5 CPU zero-word-drop Chinese ASR)
+    if include_paraformer:
+        if is_sensevoice_installed(pf_dir) and not force:
+            emit_progress("models", 50.0, f"Paraformer-zh already installed in {pf_dir}")
+        else:
+            archive_path = pf_dir.parent / PARAFORMER_ZH_ARCHIVE_NAME
+            emit_progress("models", 15.0, f"Downloading Paraformer-zh ({PARAFORMER_ZH_ARCHIVE_NAME})...")
+            download_file_atomic(
+                PARAFORMER_ZH_ARCHIVE_URL,
+                archive_path,
+                "models",
+                pct_start=15.0,
+                pct_end=48.0,
+                timeout=300.0,
+            )
+            emit_progress("models", 50.0, "Extracting Paraformer-zh ONNX files...")
+            extract_sensevoice_archive(archive_path, pf_dir)
+            archive_path.unlink(missing_ok=True)
+            emit_progress("models", 54.0, f"Installed Paraformer-zh -> {pf_dir}")
+
+    # 3. SenseVoice-Small ONNX (~230 MB compressed)
     if not skip_sensevoice:
         if is_sensevoice_installed(sv_dir) and not force:
             emit_progress("models", 95.0, f"SenseVoice-Small already installed in {sv_dir}")
         else:
             archive_path = sv_dir.parent / SENSEVOICE_ARCHIVE_NAME
-            emit_progress("models", 20.0, f"Downloading SenseVoice-Small ({SENSEVOICE_ARCHIVE_NAME})...")
+            emit_progress("models", 56.0, f"Downloading SenseVoice-Small ({SENSEVOICE_ARCHIVE_NAME})...")
             download_file_atomic(
                 SENSEVOICE_ARCHIVE_URL,
                 archive_path,
                 "models",
-                pct_start=20.0,
-                pct_end=85.0,
+                pct_start=56.0,
+                pct_end=90.0,
                 timeout=300.0,
             )
-            emit_progress("models", 88.0, "Extracting SenseVoice ONNX model files...")
+            emit_progress("models", 92.0, "Extracting SenseVoice ONNX model files...")
             extract_sensevoice_archive(archive_path, sv_dir)
             archive_path.unlink(missing_ok=True)
             emit_progress("models", 98.0, f"Installed SenseVoice-Small -> {sv_dir}")
 
     status = get_models_status(config_path)
-    emit_progress("models", 100.0, "Offline ASR models ready!", status=status)
+    emit_progress("models", 100.0, "Offline ASR models ready (Paraformer-zh + SenseVoice + Silero VAD)!", status=status)
     return status
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Download SenseVoice-Small ONNX + Silero VAD models")
+    parser = argparse.ArgumentParser(description="Download Paraformer-zh + SenseVoice-Small ONNX + Silero VAD models")
     parser.add_argument("-c", "--config", help="Path to config.json")
     parser.add_argument("--force", action="store_true", help="Re-download even if files exist")
     parser.add_argument("--status", action="store_true", help="Print installed model status and exit")
     parser.add_argument("--vad-only", action="store_true", help="Download only silero_vad.onnx")
     parser.add_argument("--sensevoice-only", action="store_true", help="Download only SenseVoice ONNX")
+    parser.add_argument("--paraformer-only", action="store_true", help="Download only Paraformer-zh ONNX (8GB RAM i5)")
     args = parser.parse_args()
 
     cfg_path = Path(args.config) if args.config else None
@@ -194,8 +220,9 @@ def main() -> None:
     res = download_all_models(
         config_path=cfg_path,
         force=args.force,
-        skip_sensevoice=args.vad_only,
-        skip_vad=args.sensevoice_only,
+        skip_sensevoice=args.vad_only or args.paraformer_only,
+        skip_vad=args.sensevoice_only or args.paraformer_only,
+        include_paraformer=not (args.vad_only or args.sensevoice_only),
     )
     print(json.dumps({"status": "ok", **res}, ensure_ascii=False, indent=2))
 

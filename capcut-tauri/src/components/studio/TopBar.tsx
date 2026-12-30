@@ -1,9 +1,10 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { Clapperboard, Download, FolderKanban, FolderUp, KeyRound, Save, Sparkles, Upload } from "lucide-react";
+import { Clapperboard, Command, Download, FolderKanban, FolderUp, KeyRound, Save, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { SPRING_SNAPPY } from "@/lib/motion";
 
 export type WorkspaceMode = "aidrama" | "editor" | "batch";
 
@@ -17,6 +18,7 @@ interface TopBarProps {
   onImportVideo: () => void;
   onDownloadModels: () => void;
   onSaveProject: () => void;
+  onOpenCommandPalette: () => void;
   onOpenLicense: () => void;
   onOpenExport: () => void;
 }
@@ -37,20 +39,23 @@ export const TopBar: React.FC<TopBarProps> = ({
   onImportVideo,
   onDownloadModels,
   onSaveProject,
+  onOpenCommandPalette,
   onOpenLicense,
   onOpenExport,
 }) => {
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-capcut-bg1 px-3">
-      <div className="flex items-center gap-2.5">
-        <div className="flex items-center gap-2 font-extrabold tracking-tight text-sm">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-emerald-400 via-capcut-cyan to-violet-500 text-[#051015] shadow-[0_0_12px_rgba(0,212,255,0.4)]">
-            <span className="text-xs font-black">AI</span>
+    <header className="nle-surface flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2 font-bold tracking-[-0.02em] text-sm">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-capcut-cyan/40 bg-capcut-cyan/15 text-capcut-cyan">
+            <span className="text-[11px] font-black tracking-tight">AI</span>
           </div>
-          <span>
-            AI Drama <span className="text-capcut-cyan">×</span> CapCut
+          <span className="hidden sm:inline text-foreground">
+            Drama <span className="text-capcut-cyan">Studio</span>
           </span>
         </div>
+
+        <span className="hidden md:block h-4 w-px bg-border" aria-hidden="true" />
 
         <div className="hidden md:flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={onImportVideo}>
@@ -65,47 +70,73 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <Input
+          aria-label="Project name"
           value={projectName}
           onChange={(e) => onProjectNameChange(e.target.value)}
-          className="h-7 w-44 border-transparent bg-transparent text-xs font-semibold hover:bg-capcut-bg2 focus:border-capcut-cyan focus:bg-capcut-bg0"
+          className="h-7 w-40 lg:w-48 border-transparent bg-transparent text-xs font-medium hover:bg-white/[0.04] focus:border-capcut-cyan focus:bg-capcut-bg0"
         />
       </div>
 
-      {/* Animated Framer Motion Workspace Switcher */}
-      <div className="flex items-center rounded-lg border border-border bg-capcut-bg0 p-0.5">
+      {/* Tactile Framer Motion Workspace Switcher */}
+      <nav aria-label="Workspace switcher" className="nle-well flex items-center rounded-lg border border-border p-0.5">
         {MODES.map((m) => {
           const isActive = workspaceMode === m.id;
           return (
             <button
               key={m.id}
+              type="button"
+              aria-current={isActive ? "page" : undefined}
               onClick={() => onSelectWorkspace(m.id)}
-              className="relative flex items-center gap-1.5 rounded-md px-3.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer"
+              className="relative flex items-center gap-1.5 rounded-md px-3 py-1 text-[11.5px] font-semibold transition-colors duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-capcut-cyan cursor-pointer"
             >
               {isActive && (
                 <motion.span
                   layoutId="topbar-workspace-pill"
-                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                  className="absolute inset-0 rounded-md border border-border bg-capcut-bg3"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-0 rounded-md border border-white/10 bg-[#1b1f2c] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
                 />
               )}
-              <span className={`relative z-10 flex items-center gap-1.5 ${isActive ? "text-capcut-cyan" : "text-muted-foreground hover:text-foreground"}`}>
+              <span
+                className={`relative z-10 flex items-center gap-1.5 ${
+                  isActive ? "text-capcut-cyan" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
                 {m.icon}
-                {m.label}
+                <span>{m.label}</span>
               </span>
             </button>
           );
         })}
-      </div>
+      </nav>
 
-      <div className="flex items-center gap-2">
-        <Button variant={licensed ? "ghost" : "outline"} size="sm" onClick={onOpenLicense} title="Ed25519 Hardware License">
-          <KeyRound className={`h-3.5 w-3.5 ${licensed ? "text-emerald-400" : "text-amber-400"}`} />
-          {licensed ? "Pro" : "Activate"}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onOpenCommandPalette}
+          className="hidden lg:inline-flex gap-1.5 text-muted-foreground"
+          title="Quick Command Palette (Ctrl+K)"
+        >
+          <Command className="h-3 w-3" />
+          <span className="text-[10.5px]">Actions</span>
+          <kbd className="rounded border border-border bg-capcut-bg0 px-1 font-mono text-[9.5px] text-slate-400">⌘K</kbd>
         </Button>
-        <Badge variant="emerald" className="hidden xl:inline-flex">
-          ● {runtimeLabel}
+
+        <Button
+          variant={licensed ? "ghost" : "outline"}
+          size="sm"
+          onClick={onOpenLicense}
+          title="Ed25519 Hardware License"
+        >
+          <KeyRound className={`h-3.5 w-3.5 ${licensed ? "text-emerald-400" : "text-amber-400"}`} />
+          <span>{licensed ? "Pro" : "Activate"}</span>
+        </Button>
+
+        <Badge variant="emerald" className="hidden xl:inline-flex tabular-nums">
+          {runtimeLabel}
         </Badge>
-        <Button variant="default" size="sm" onClick={onOpenExport} className="px-4">
+
+        <Button variant="default" size="sm" onClick={onOpenExport} className="px-3.5">
           <FolderUp className="h-3.5 w-3.5" /> Export
         </Button>
       </div>

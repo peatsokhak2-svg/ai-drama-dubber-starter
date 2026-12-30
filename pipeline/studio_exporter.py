@@ -56,6 +56,9 @@ class TimelineClip:
     brightness: float = 0.0   # -0.5 .. 0.5
     contrast: float = 1.0     # 0.5 .. 2.0
     saturation: float = 1.0   # 0.0 .. 2.0
+    flip_h: bool = False
+    flip_v: bool = False
+    crop: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -67,8 +70,10 @@ class TimelineProject:
     vo_wav: Optional[str] = None
     captions: List[Dict[str, Any]] = field(default_factory=list)
     burn_subtitles: bool = True
-    subtitle_preset: str = "m4u_drama"
+    subtitle_preset: str = "karaoke_gold_pop"
     subtitle_overrides: Dict[str, Any] = field(default_factory=dict)
+    video_effects: Dict[str, Any] = field(default_factory=dict)
+    ad_breaks: List[Dict[str, Any]] = field(default_factory=list)
     bg_volume: float = 0.18
     vo_volume: float = 1.0
     ducking_enabled: bool = True
@@ -95,11 +100,18 @@ class TimelineProject:
                 brightness=float(c.get("brightness", 0.0)),
                 contrast=float(c.get("contrast", 1.0)),
                 saturation=float(c.get("saturation", 1.0)),
+                flip_h=bool(c.get("flip_h", c.get("flipH", False))),
+                flip_v=bool(c.get("flip_v", c.get("flipV", False))),
+                crop=dict(c.get("crop") or {}),
             )
             for i, c in enumerate(data.get("video_clips") or [])
             if c.get("src")
         ]
         duck = data.get("ducking") or {}
+        fx = dict(data.get("video_effects") or {})
+        for k in ("blur", "logo", "sponsor", "video_border", "flip_h", "flip_v", "crop"):
+            if k in data and k not in fx:
+                fx[k] = data[k]
         return cls(
             name=str(data.get("name", "Untitled AI Drama")),
             aspect_ratio=str(data.get("aspect_ratio", "9:16")),
@@ -108,8 +120,10 @@ class TimelineProject:
             vo_wav=data.get("vo_wav") or None,
             captions=list(data.get("captions") or []),
             burn_subtitles=bool(data.get("burn_subtitles", True)),
-            subtitle_preset=str(data.get("subtitle_preset", "m4u_drama")),
+            subtitle_preset=str(data.get("subtitle_preset", "karaoke_gold_pop")),
             subtitle_overrides=dict(data.get("subtitle_overrides") or {}),
+            video_effects=fx,
+            ad_breaks=list(data.get("ad_breaks") or data.get("ads_breaks") or []),
             bg_volume=float(data.get("bg_volume", 0.18)),
             vo_volume=float(data.get("vo_volume", 1.0)),
             ducking_enabled=bool(data.get("ducking_enabled", True)),
@@ -124,7 +138,7 @@ class TimelineProject:
 
 
 def write_project_ass(project: TimelineProject, output_ass: Path) -> Optional[Path]:
-    """Generate a styled Khmer .ass file from the CapCut timeline captions track."""
+    """Generate a styled Khmer Karaoke .ass file from the CapCut timeline captions track."""
     if not project.captions or not project.burn_subtitles:
         return None
 
@@ -164,8 +178,15 @@ def build_timeline_ffmpeg_command(
     project: TimelineProject,
     output_mp4: str | Path,
     ass_path: Optional[Path] = None,
+    sponsor_ass_path: Optional[Path] = None,
 ) -> List[str]:
-    """Compile a multi-clip CapCut timeline + AI Drama VO + Khmer ASS into one FFmpeg command."""
+    """Compile multi-clip CapCut timeline + video effects + AI Drama VO + Karaoke ASS into FFmpeg."""
+    from pipeline.video_effects import (
+        build_blur_filter_chain,
+        build_logo_overlay_chain,
+        build_transform_and_border_chain,
+    )
+
     if not project.video_clips:
         raise ValueError("Timeline has no video clips to export.")
 
@@ -189,8 +210,16 @@ def build_timeline_ffmpeg_command(
         vo_input_idx = len(unique_sources)
         cmd.extend(["-i", project.vo_wav])
 
+    logo_cfg = (project.video_effects or {}).get("logo") or {}
+    logo_path_str = str(logo_cfg.get("image_path") or "").strip() if logo_cfg.get("enabled") else ""
+    logo_input_idx: Optional[int] = None
+    if logo_path_str:
+        logo_input_idx = len(unique_sources) + (1 if vo_input_idx is not None else 0)
+        cmd.extend(["-loop", "1", "-i", logo_path_str])
+
     fc_parts: List[str] = []
     concat_inputs: List[str] = []
+    proj_fx = project.video_effects or {}
 
     ordered_clips = sorted(project.video_clips, key=lambda c: c.timeline_start)
     for idx, clip in enumerate(ordered_clips):
@@ -200,11 +229,31 @@ def build_timeline_ffmpeg_command(
         v_ops = [
             f"trim=start={clip.trim_start:.3f}:duration={dur:.3f}",
             f"setpts=(PTS-STARTPTS)/{clip.speed:.4f}",
-            f"scale={width}:{height}:force_original_aspect_ratio=increase",
-            f"crop={width}:{height}",
-            "setsar=1",
-            f"fps={project.fps}",
         ]
+        if clip.flip_h or proj_fx.get("flip_h"):
+            v_ops.append("hflip")
+        if clip.flip_v or proj_fx.get("flip_v"):
+            v_ops.append("vflip")
+
+        clip_crop = clip.crop if (clip.crop and clip.crop.get("enabled")) else (proj_fx.get("crop") or {})
+        if clip_crop.get("enabled"):
+            cx = max(0.0, min(0.90, float(clip_crop.get("x", 0.0))))
+            cy = max(0.0, min(0.90, float(clip_crop.get("y", 0.0))))
+            cw = max(0.10, min(1.0 - cx, float(clip_crop.get("w", 1.0))))
+            ch = max(0.10, min(1.0 - cy, float(clip_crop.get("h", 1.0))))
+            v_ops.append(
+                f"crop=w=trunc(iw*{cw:.4f}/2)*2:h=trunc(ih*{ch:.4f}/2)*2:"
+                f"x=trunc(iw*{cx:.4f}/2)*2:y=trunc(ih*{cy:.4f}/2)*2"
+            )
+
+        v_ops.extend(
+            [
+                f"scale={width}:{height}:force_original_aspect_ratio=increase",
+                f"crop={width}:{height}",
+                "setsar=1",
+                f"fps={project.fps}",
+            ]
+        )
         if (
             abs(clip.brightness) > 0.001
             or abs(clip.contrast - 1.0) > 0.001
@@ -230,21 +279,46 @@ def build_timeline_ffmpeg_command(
         concat_inputs.append(f"[v{idx}][a{idx}]")
 
     if len(ordered_clips) == 1:
-        v_concat_label = "[v0]"
+        v_cur = "[v0]"
         a_concat_label = "[a0]"
     else:
         fc_parts.append(
             f"{''.join(concat_inputs)}concat=n={len(ordered_clips)}:v=1:a=1[vcat][acat]"
         )
-        v_concat_label = "[vcat]"
+        v_cur = "[vcat]"
         a_concat_label = "[acat]"
 
-    # Burn-in styled Khmer ASS subtitles onto the composited timeline video
+    # Video-as-Border Frame (if enabled at project level)
+    border_cfg = proj_fx.get("video_border") or {}
+    if str(border_cfg.get("preset", "none")).lower() != "none":
+        fc_parts.extend(
+            build_transform_and_border_chain(v_cur, "[v_border]", width, height, {"video_border": border_cfg})
+        )
+        v_cur = "[v_border]"
+
+    # Stylish Blur / Hardsub Cover
+    blur_cfg = proj_fx.get("blur") or {}
+    if blur_cfg.get("enabled"):
+        fc_parts.extend(build_blur_filter_chain(v_cur, "[v_blur]", width, height, blur_cfg))
+        v_cur = "[v_blur]"
+
+    # Animated Logo PNG/WebP Overlay
+    if logo_input_idx is not None:
+        fc_parts.extend(build_logo_overlay_chain(v_cur, logo_input_idx, "[v_logo]", width, height, logo_cfg))
+        v_cur = "[v_logo]"
+
+    # Sponsors Lower-Third ASS
+    if sponsor_ass_path:
+        esc_sp = mod_render._escape_ffmpeg_sub_path(sponsor_ass_path)
+        fc_parts.append(f"{v_cur}ass='{esc_sp}'[v_sponsor]")
+        v_cur = "[v_sponsor]"
+
+    # Burn-in styled Khmer Karaoke ASS subtitles
     if ass_path and project.burn_subtitles:
         escaped_ass = mod_render._escape_ffmpeg_sub_path(ass_path)
-        fc_parts.append(f"{v_concat_label}ass='{escaped_ass}'[vout]")
+        fc_parts.append(f"{v_cur}ass='{escaped_ass}'[vout]")
     else:
-        fc_parts.append(f"{v_concat_label}null[vout]")
+        fc_parts.append(f"{v_cur}null[vout]")
 
     # Mix Original BG Audio + AI Drama Khmer VO with Sidechain Ducking
     if vo_input_idx is not None:
@@ -315,7 +389,10 @@ def export_timeline_project(
     output_mp4: Optional[str | Path] = None,
     config_path: Optional[Path] = None,
 ) -> Path:
-    """Export a CapCut Studio Timeline JSON project to a final rendered .mp4 file."""
+    """Export a CapCut Studio Timeline JSON project to a final rendered .mp4 file (+ Ads Breaks)."""
+    from pipeline.ads_inserter import AdBreak, run_insert_ads
+    from pipeline.video_effects import write_sponsor_overlay_ass
+
     cfg = load_config(config_path)
     build_dir = resolve_project_path(cfg.get("project", {}).get("build_dir", "./build"))
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -325,13 +402,51 @@ def export_timeline_project(
     out_path = Path(output_mp4) if output_mp4 else build_dir / f"{safe_name}_{project.aspect_ratio.replace(':', 'x')}.mp4"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    width, height = ASPECT_DIMENSIONS.get(project.aspect_ratio, (1080, 1920))
+    total_dur = sum(max(0.1, (c.trim_end - c.trim_start) / c.speed) for c in project.video_clips) or 60.0
+
     ass_path = write_project_ass(project, build_dir / f"{safe_name}.styled.ass")
-    cmd = build_timeline_ffmpeg_command(project, out_path, ass_path=ass_path)
+    sponsor_ass_path = write_sponsor_overlay_ass(
+        sponsor_cfg=(project.video_effects or {}).get("sponsor") or {},
+        output_ass=build_dir / f"{safe_name}.sponsor.ass",
+        total_duration_sec=total_dur,
+        play_res_x=width,
+        play_res_y=height,
+        logo_text_badge=(project.video_effects or {}).get("logo") or {},
+    )
+
+    ad_breaks = [AdBreak.from_dict(a) for a in project.ad_breaks if isinstance(a, dict) and (a.get("ad_path") or a.get("src"))]
+    render_target = build_dir / f"{safe_name}.pre_ads.mp4" if ad_breaks else out_path
+
+    cmd = build_timeline_ffmpeg_command(
+        project,
+        render_target,
+        ass_path=ass_path,
+        sponsor_ass_path=sponsor_ass_path,
+    )
 
     emit_progress("render", 10.0, f"Exporting CapCut timeline ({len(project.video_clips)} clips, {project.aspect_ratio})")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"Timeline FFmpeg export failed:\n{proc.stderr[-1500:]}")
+
+    if ad_breaks:
+        run_insert_ads(
+            main_video=render_target,
+            ad_breaks=ad_breaks,
+            output_mp4=out_path,
+            width=width,
+            height=height,
+            fps=project.fps,
+            encoder=project.encoder or mod_render.probe_video_encoder(),
+            video_bitrate=project.video_bitrate,
+            audio_bitrate=project.audio_bitrate,
+        )
+        try:
+            render_target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return out_path
 
     emit_progress("render", 100.0, f"Exported {out_path.name}", output=str(out_path))
     return out_path

@@ -20,8 +20,20 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 # Explicit static imports so Nuitka bundles every modular engine into C++ machine code
-from pipeline import config_loader, edge_tts_pipeline, khmer_gate, srt_utils, studio_exporter, subtitle_styler  # noqa: F401
-from pipeline import batch_runner, orchestrator  # noqa: F401
+from pipeline import (  # noqa: F401
+    ads_inserter,
+    batch_runner,
+    config_loader,
+    edge_tts_pipeline,
+    gemini_account_pool,
+    khmer_gate,
+    ocr_scanner,
+    orchestrator,
+    srt_utils,
+    studio_exporter,
+    subtitle_styler,
+    video_effects,
+)
 from scripts import download_models  # noqa: F401
 
 mod_01 = importlib.import_module("pipeline.01_transcribe")
@@ -33,7 +45,7 @@ mod_04 = importlib.import_module("pipeline.04_render")
 def main() -> int:
     if len(sys.argv) < 2:
         print(
-            "Usage: ai-drama-engine <asr|translate|tts|render|full|batch|models|export-timeline|demo> [args...]",
+            "Usage: ai-drama-engine <asr|ocr|translate|tts|render|ads|full|batch|models|export-timeline|demo> [args...]",
             file=sys.stderr,
         )
         return 2
@@ -44,12 +56,16 @@ def main() -> int:
 
     if cmd == "asr":
         mod_01.main()
+    elif cmd == "ocr":
+        ocr_scanner.main()
     elif cmd == "translate":
         mod_02.main()
     elif cmd == "tts":
         mod_03.main()
     elif cmd == "render":
         mod_04.main()
+    elif cmd == "ads":
+        ads_inserter.main()
     elif cmd == "full":
         orchestrator.main()
     elif cmd == "batch":

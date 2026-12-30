@@ -343,6 +343,11 @@ fn run_python_engine(
                 py_args.extend(["--mode".into(), mode]);
             }
         }
+        "ocr" => {
+            let inp = payload.input_path.ok_or("Missing inputPath")?;
+            sub_args.extend(["ocr".into(), inp.clone(), "--auto-khmer".into()]);
+            py_args.extend(["-m".into(), "pipeline.ocr_scanner".into(), inp, "--auto-khmer".into()]);
+        }
         "translate" => {
             let inp = payload.input_path.ok_or("Missing inputPath")?;
             sub_args.extend(["translate".into(), inp.clone()]);
