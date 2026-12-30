@@ -35,6 +35,11 @@ SENSEVOICE_ARCHIVE_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
     f"{SENSEVOICE_ARCHIVE_NAME}"
 )
+PARAFORMER_ZH_ARCHIVE_NAME = "sherpa-onnx-paraformer-zh-2023-09-14.tar.bz2"
+PARAFORMER_ZH_ARCHIVE_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    f"{PARAFORMER_ZH_ARCHIVE_NAME}"
+)
 SILERO_VAD_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
 )
