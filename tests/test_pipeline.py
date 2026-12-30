@@ -545,5 +545,75 @@ class TestKaraokeAndVideoEffects(unittest.TestCase):
         self.assertIn("sidechaincompress", cmd)
 
 
+class TestGeminiWebAssist(unittest.TestCase):
+    def test_prepare_apply_repair_and_zero_drift_finalize(self) -> None:
+        from pipeline.gemini_web_assist import (
+            apply_web_assist_response,
+            build_repair_prompt_for_session,
+            finalize_web_assist_srt,
+            prepare_web_assist_session,
+        )
+
+        sample_srt = (
+            "1\n00:00:01,000 --> 00:00:03,400\n老板，这份合同三千万！\n\n"
+            "2\n00:00:03,800 --> 00:00:06,400\n陈总，林凡已经在外面等您了。\n\n"
+            "3\n00:00:06,800 --> 00:00:09,800\n告诉他，没有我的允许不准进来！\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            src_srt = tmp_dir / "ep01.zh.srt"
+            src_srt.write_text(sample_srt, encoding="utf-8")
+
+            sess = prepare_web_assist_session(src_srt, chunk_size=25)
+            self.assertEqual(len(sess["chunks"]), 1)
+            self.assertIn("SERIES GLOSSARY", sess["chunks"][0]["prompt"])
+            self.assertIn("三千万", sess["chunks"][0]["prompt"])
+
+            # Simulate messy Gemini Web chat reply with <thought>, markdown fence, trailing comma,
+            # Khmer tens calque ("បីសិបលាន" -> auto-fixed to "សាមសិបលាន"), and 1 Thai-contaminated line (#3)
+            messy_reply = (
+                "Here is your translation:\n"
+                "<thought>Translating drama lines naturally into Khmer...</thought>\n"
+                "```json\n"
+                "[\n"
+                '  {"id": 1, "text": "ថៅកែ កិច្ចសន្យានេះតម្លៃបីសិបលាន!"},\n'
+                '  {"id": 2, "text": "ថៅកែ ចិន លីន ហ្វាន កំពុងរង់ចាំលោកនៅខាងក្រៅហើយ។"},\n'
+                '  {"id": 3, "text": "สวัสดี ប្រាប់គេទៅ!"},\n'
+                "]\n"
+                "```\n"
+            )
+            rep = apply_web_assist_response(sess, 0, messy_reply)
+            self.assertEqual(rep["matched"], 3)
+            self.assertEqual(rep["tens_auto_fixes"], 1)
+            self.assertEqual(rep["failed_ids"], [3])
+            self.assertEqual(rep["status"], "needs_repair")
+            self.assertIn("សាមសិបលាន", sess["translated_by_id"]["1"])
+
+            # Build targeted repair prompt for line #3 with surrounding context
+            repair_prompt = build_repair_prompt_for_session(sess)
+            self.assertIsNotNone(repair_prompt)
+            self.assertIn("REPAIR THESE LINES ONLY", repair_prompt)
+            self.assertIn("CONTEXT LINES", repair_prompt)
+
+            # Paste repaired line #3 back
+            rep2 = apply_web_assist_response(
+                sess,
+                0,
+                '```json\n[{"id": 1, "text": "ថៅកែ កិច្ចសន្យានេះតម្លៃសាមសិបលាន!"}, {"id": 2, "text": "ថៅកែ ចិន លីន ហ្វាន កំពុងរង់ចាំលោកនៅខាងក្រៅហើយ។"}, {"id": 3, "text": "ប្រាប់គេទៅ គ្មានការអនុញ្ញាតពីខ្ញុំ ហាមចូលដាច់ខាត!"}]\n```',
+            )
+            self.assertEqual(rep2["status"], "done")
+            self.assertEqual(rep2["failed_ids"], [])
+
+            out_km = tmp_dir / "ep01.km.srt"
+            out_path, stats = finalize_web_assist_srt(sess, out_km)
+            self.assertEqual(stats["valid_khmer_lines"], 3)
+            self.assertEqual(stats["failed_ids"], [])
+            text = out_path.read_text(encoding="utf-8")
+            # Zero-Drift timecodes strictly preserved
+            self.assertIn("00:00:01,000 --> 00:00:03,400", text)
+            self.assertIn("00:00:06,800 --> 00:00:09,800", text)
+            self.assertIn("សាមសិបលាន", text)
+
+
 if __name__ == "__main__":
     unittest.main()

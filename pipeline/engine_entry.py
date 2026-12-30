@@ -26,6 +26,7 @@ from pipeline import (  # noqa: F401
     config_loader,
     edge_tts_pipeline,
     gemini_account_pool,
+    gemini_web_assist,
     khmer_gate,
     ocr_scanner,
     orchestrator,
@@ -45,7 +46,7 @@ mod_04 = importlib.import_module("pipeline.04_render")
 def main() -> int:
     if len(sys.argv) < 2:
         print(
-            "Usage: ai-drama-engine <asr|ocr|translate|tts|render|ads|full|batch|models|export-timeline|demo> [args...]",
+            "Usage: ai-drama-engine <asr|ocr|translate|web-assist|tts|render|ads|full|batch|models|export-timeline|demo> [args...]",
             file=sys.stderr,
         )
         return 2
@@ -60,6 +61,8 @@ def main() -> int:
         ocr_scanner.main()
     elif cmd == "translate":
         mod_02.main()
+    elif cmd == "web-assist":
+        gemini_web_assist.main()
     elif cmd == "tts":
         mod_03.main()
     elif cmd == "render":

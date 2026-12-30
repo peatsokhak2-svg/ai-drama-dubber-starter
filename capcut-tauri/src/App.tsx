@@ -961,6 +961,25 @@ export default function App() {
             ducking={ducking}
             captions={captions}
             onUpdateCaptionText={(id, text) => setCaptions((p) => p.map((c) => (c.id === id ? { ...c, text } : c)))}
+            onApplyCaptionUpdates={(updates, summaryMsg) => {
+              pushUndo();
+              setCaptions((prev) =>
+                prev.map((c) => (updates[c.id] !== undefined ? { ...c, text: updates[c.id] } : c))
+              );
+              setEngineProgress((p) => ({ ...p, translate: 100 }));
+              setAiLogs((l) => [...l.slice(-30), `[GEMINI WEB ASSIST] ${summaryMsg}`]);
+              pushToast(summaryMsg);
+            }}
+            onDownloadZeroDriftSrt={() => {
+              const srt = captions
+                .slice()
+                .sort((a, b) => a.start - b.start)
+                .map((c, idx) => `${idx + 1}\n${secondsToSrtTC(c.start)} --> ${secondsToSrtTC(c.end)}\n${c.text}`)
+                .join("\n\n");
+              downloadFile(`${projectName}.km.srt`, srt + "\n");
+              pushToast(`Exported Zero-Drift ${projectName}.km.srt`);
+            }}
+            onNotify={pushToast}
             onAutoFixTens={autoFixAllTens}
             glossary={glossary}
             onUpdateGlossaryChar={(idx, field, val) =>

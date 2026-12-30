@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { GeminiWebAssistPanel } from "@/components/studio/GeminiWebAssistPanel";
 import { secondsToSrtTC, validateKhmerLine } from "@/lib/khmerGate";
 import { PANEL_TRANSITION, SPRING_SNAPPY } from "@/lib/motion";
 import type { ModelsStatusInfo } from "@/lib/tauriBridge";
@@ -57,6 +58,9 @@ interface AIDramaWorkspaceProps {
   ducking: DuckingConfig;
   captions: KhmerCaption[];
   onUpdateCaptionText: (id: number, text: string) => void;
+  onApplyCaptionUpdates: (updates: Record<number, string>, summaryMsg: string) => void;
+  onDownloadZeroDriftSrt: () => void;
+  onNotify: (msg: string) => void;
   onAutoFixTens: () => void;
   glossary: SeriesGlossary;
   onUpdateGlossaryChar: (idx: number, field: "zh" | "km" | "gender" | "role", value: string) => void;
@@ -111,6 +115,9 @@ export const AIDramaWorkspace: React.FC<AIDramaWorkspaceProps> = ({
   ducking,
   captions,
   onUpdateCaptionText,
+  onApplyCaptionUpdates,
+  onDownloadZeroDriftSrt,
+  onNotify,
   onAutoFixTens,
   glossary,
   onUpdateGlossaryChar,
@@ -128,7 +135,8 @@ export const AIDramaWorkspace: React.FC<AIDramaWorkspaceProps> = ({
   onOpenCapCut,
   onOpenExport,
 }) => {
-  const [selectedEngine, setSelectedEngine] = useState<EngineTab>("asr");
+  const [selectedEngine, setSelectedEngine] = useState<EngineTab>("translate");
+  const [translateMode, setTranslateMode] = useState<"web_assist" | "api_pool">("web_assist");
   const [newKeyLabel, setNewKeyLabel] = useState("");
   const [newKeySecret, setNewKeySecret] = useState("");
   const [newKeyRpm, setNewKeyRpm] = useState("10");
@@ -155,7 +163,14 @@ export const AIDramaWorkspace: React.FC<AIDramaWorkspaceProps> = ({
     icon: React.ReactNode;
   }[] = [
     { id: "asr", num: "01", title: "Paraformer 8GB + OCR", pill: asrMode.toUpperCase(), badgeVar: "emerald", icon: <AudioWaveform className="h-4 w-4" /> },
-    { id: "translate", num: "02", title: "Gemini Pool + Glossary", pill: `${healthyKeys}/${geminiPool.length} Keys`, badgeVar: "violet", icon: <Languages className="h-4 w-4" /> },
+    {
+      id: "translate",
+      num: "02",
+      title: translateMode === "web_assist" ? "Gemini Web (0 API)" : "Gemini Pool + Glossary",
+      pill: translateMode === "web_assist" ? "0 LOCK" : `${healthyKeys}/${geminiPool.length} Keys`,
+      badgeVar: "violet",
+      icon: <Languages className="h-4 w-4" />,
+    },
     { id: "tts", num: "03", title: "Edge-TTS (FREE) + PCM", pill: ttsVoice.includes("Sreymom") ? "Sreymom" : ttsVoice.includes("Puck") ? "Puck" : "Piseth", badgeVar: "amber", icon: <Mic className="h-4 w-4" /> },
     { id: "render", num: "04", title: "Render + FX + Ads", pill: "9:16", badgeVar: "default", icon: <Film className="h-4 w-4" /> },
   ];
@@ -396,137 +411,173 @@ export const AIDramaWorkspace: React.FC<AIDramaWorkspaceProps> = ({
               </div>
             )}
 
-            {/* ---------- ENGINE 2: SAFE MULTI-KEY GEMINI POOL + ZERO-DRIFT SRT + GLOSSARY ---------- */}
+            {/* ---------- ENGINE 2: GEMINI WEB ASSIST (0 API KEY) / API KEY POOL + ZERO-DRIFT SRT + GLOSSARY ---------- */}
             {selectedEngine === "translate" && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold">
-                      ជំហាន ២ · Safe Multi-Key Gemini Pool (Anti-Ban Guard) + 4-Layer Khmer Gate
+                      ជំហាន ២ · Gemini Web Assist (0 API Key · 0 Lock) + 4-Layer Khmer Gate
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      បង្វិល API Key ច្រើនគណនី Google AI Studio · RPM/RPD Guard · 429 Cooldown · 401/403 Circuit Breaker ការពារកុំអោយជាប់ Lock/Ban
+                      1-Click Copy Chunk Prompt (+ Glossary) → បិទភ្ជាប់លើ gemini.google.com ដោយដៃ → Paste មកវិញ → Zero-Drift .km.srt
                     </p>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="nle-well flex items-center rounded-lg border border-border p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setTranslateMode("web_assist")}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+                          translateMode === "web_assist"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Gemini Web (0 API Key)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTranslateMode("api_pool")}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+                          translateMode === "api_pool"
+                            ? "bg-capcut-cyan/15 text-capcut-cyan"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        API Key Pool ({healthyKeys})
+                      </button>
+                    </div>
                     <Button variant="emerald" size="xs" onClick={onAutoFixTens}>
                       <Sparkles className="h-3 w-3" /> Auto-Fix Tens ({gateStats.tens})
                     </Button>
-                    <Button variant="default" size="xs" onClick={() => onRunEngine("translate")}>
-                      <Play className="h-3 w-3" /> Run Step 2
-                    </Button>
+                    {translateMode === "api_pool" && (
+                      <Button variant="default" size="xs" onClick={() => onRunEngine("translate")}>
+                        <Play className="h-3 w-3" /> Run API Auto
+                      </Button>
+                    )}
                   </div>
                 </div>
 
-                {/* Safe Multi-Account Gemini API Pool Panel */}
-                <div className="nle-well space-y-2.5 rounded-xl border border-border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                      <KeyRound className="h-3.5 w-3.5 text-capcut-cyan" />
-                      <span>Gemini Multi-Account API Key Pool</span>
-                      <Badge variant="emerald" className="tabular-nums">
-                        {healthyKeys}/{geminiPool.length} Healthy
-                      </Badge>
-                    </div>
-                    <span className="flex items-center gap-1 text-[10.5px] text-emerald-300">
-                      <ShieldCheck className="h-3.5 w-3.5" /> Official AI Studio API · Anti-Ban Pacing (2s+ jitter)
-                    </span>
-                  </div>
-
-                  <div className="grid gap-2 md:grid-cols-3">
-                    {geminiPool.map((prof) => (
-                      <div
-                        key={prof.id}
-                        className="nle-card flex flex-col gap-1.5 rounded-lg border border-border p-2.5 text-[11px]"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-semibold text-foreground">{prof.label}</span>
-                          <Badge
-                            variant={
-                              prof.status === "healthy"
-                                ? "emerald"
-                                : prof.status === "cooldown"
-                                ? "amber"
-                                : "destructive"
-                            }
-                          >
-                            {prof.status === "healthy"
-                              ? "SAFE"
-                              : prof.status === "cooldown"
-                              ? `WAIT ${prof.cooldownSec}s`
-                              : "PAUSED"}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-muted-foreground">
-                          <span>{prof.keyMasked}</span>
-                          <span>
-                            RPM {prof.rpmUsed}/{prof.rpmLimit} · Day {prof.dailyUsed}/{prof.rpdLimit}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-end gap-1 pt-0.5">
-                          <Button variant="ghost" size="xs" onClick={() => onToggleGeminiPause(prof.id)}>
-                            {prof.status === "paused" ? "Resume" : "Pause"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            aria-label={`Remove ${prof.label}`}
-                            onClick={() => onRemoveGeminiProfile(prof.id)}
-                            className="text-red-400 hover:text-red-300"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
+                {translateMode === "web_assist" ? (
+                  <GeminiWebAssistPanel
+                    captions={captions}
+                    glossary={glossary}
+                    onApplyCaptionUpdates={onApplyCaptionUpdates}
+                    onDownloadZeroDriftSrt={onDownloadZeroDriftSrt}
+                    onNotify={onNotify}
+                  />
+                ) : (
+                  /* Optional Official Multi-Key Gemini API Pool Panel */
+                  <div className="nle-well space-y-2.5 rounded-xl border border-border p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                        <KeyRound className="h-3.5 w-3.5 text-capcut-cyan" />
+                        <span>Gemini Multi-Account API Key Pool</span>
+                        <Badge variant="emerald" className="tabular-nums">
+                          {healthyKeys}/{geminiPool.length} Healthy
+                        </Badge>
                       </div>
-                    ))}
-                  </div>
+                      <span className="flex items-center gap-1 text-[10.5px] text-emerald-300">
+                        <ShieldCheck className="h-3.5 w-3.5" /> Official AI Studio API · Anti-Ban Pacing (2s+ jitter)
+                      </span>
+                    </div>
 
-                  {/* Add new Gemini API Key Profile */}
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1.4fr_80px_auto]">
-                    <Input
-                      value={newKeyLabel}
-                      onChange={(e) => setNewKeyLabel(e.target.value)}
-                      placeholder="Label (e.g. Gmail Account #4)"
-                    />
-                    <Input
-                      type="password"
-                      value={newKeySecret}
-                      onChange={(e) => setNewKeySecret(e.target.value)}
-                      placeholder="AIza... (Google AI Studio Key)"
-                    />
-                    <Input
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={newKeyRpm}
-                      onChange={(e) => setNewKeyRpm(e.target.value)}
-                      placeholder="RPM"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        if (!newKeySecret.trim()) return;
-                        onAddGeminiProfile(
-                          newKeyLabel.trim() || `Account #${geminiPool.length + 1}`,
-                          newKeySecret.trim(),
-                          Math.max(1, Math.min(30, Number(newKeyRpm) || 10))
-                        );
-                        setNewKeyLabel("");
-                        setNewKeySecret("");
-                      }}
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add Key
-                    </Button>
-                  </div>
+                    <div className="grid gap-2 md:grid-cols-3">
+                      {geminiPool.map((prof) => (
+                        <div
+                          key={prof.id}
+                          className="nle-card flex flex-col gap-1.5 rounded-lg border border-border p-2.5 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate font-semibold text-foreground">{prof.label}</span>
+                            <Badge
+                              variant={
+                                prof.status === "healthy"
+                                  ? "emerald"
+                                  : prof.status === "cooldown"
+                                  ? "amber"
+                                  : "destructive"
+                              }
+                            >
+                              {prof.status === "healthy"
+                                ? "SAFE"
+                                : prof.status === "cooldown"
+                                ? `WAIT ${prof.cooldownSec}s`
+                                : "PAUSED"}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-muted-foreground">
+                            <span>{prof.keyMasked}</span>
+                            <span>
+                              RPM {prof.rpmUsed}/{prof.rpmLimit} · Day {prof.dailyUsed}/{prof.rpdLimit}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-end gap-1 pt-0.5">
+                            <Button variant="ghost" size="xs" onClick={() => onToggleGeminiPause(prof.id)}>
+                              {prof.status === "paused" ? "Resume" : "Pause"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              aria-label={`Remove ${prof.label}`}
+                              onClick={() => onRemoveGeminiProfile(prof.id)}
+                              className="text-red-400 hover:text-red-300"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
 
-                  <div className="flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-2.5 py-1.5 text-[10.5px] text-amber-200/90">
-                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span>
-                      សុវត្ថិភាពគណនី Gmail៖ ប្រើ Gemini API Key ផ្លូវការពី Google AI Studio តាម Gmail នីមួយៗ (ជំនួសការ Scrape លើ Gemini Web ដែលងាយជាប់ Ban) + បញ្ឈប់ភ្លាមពេលឃើញ HTTP 401/403 ។
-                    </span>
+                    {/* Add new Gemini API Key Profile */}
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1.4fr_80px_auto]">
+                      <Input
+                        value={newKeyLabel}
+                        onChange={(e) => setNewKeyLabel(e.target.value)}
+                        placeholder="Label (e.g. Gmail Account #4)"
+                      />
+                      <Input
+                        type="password"
+                        value={newKeySecret}
+                        onChange={(e) => setNewKeySecret(e.target.value)}
+                        placeholder="AIza... (Google AI Studio Key)"
+                      />
+                      <Input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={newKeyRpm}
+                        onChange={(e) => setNewKeyRpm(e.target.value)}
+                        placeholder="RPM"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          if (!newKeySecret.trim()) return;
+                          onAddGeminiProfile(
+                            newKeyLabel.trim() || `Account #${geminiPool.length + 1}`,
+                            newKeySecret.trim(),
+                            Math.max(1, Math.min(30, Number(newKeyRpm) || 10))
+                          );
+                          setNewKeyLabel("");
+                          setNewKeySecret("");
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Key
+                      </Button>
+                    </div>
+
+                    <div className="flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-2.5 py-1.5 text-[10.5px] text-amber-200/90">
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span>
+                        ជម្រើស API ផ្លូវការ៖ បង្វិល Google AI Studio API Key ដោយមាន RPM/RPD pacing + 401/403 Circuit Breaker ។
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Live SRT + Glossary Grid */}
                 <div className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
