@@ -64,7 +64,7 @@ jobs:
       - name: Build Hardened Tauri v2 Windows .EXE + NSIS Installer
         working-directory: capcut-tauri
         env:
-          LICENSE_PUBLIC_KEY_HEX: ${{ secrets.LICENSE_PUBLIC_KEY_HEX }}
+          LICENSE_PUBLIC_KEY_HEX: ${{ inputs.enforce_license != 'false' && secrets.LICENSE_PUBLIC_KEY_HEX || '' }}
         run: |
           npm ci
           npm run tauri:build

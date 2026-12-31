@@ -185,7 +185,9 @@ pub fn license_file_path(app_data_dir: &Path) -> PathBuf {
 
 pub fn read_license_status(app_data_dir: &Path) -> LicenseStatus {
     let machine_id = compute_machine_id();
-    let enforced = COMPILE_TIME_PUBKEY_HEX.is_some();
+    let enforced = COMPILE_TIME_PUBKEY_HEX
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     let path = license_file_path(app_data_dir);
 
     if !path.is_file() {
