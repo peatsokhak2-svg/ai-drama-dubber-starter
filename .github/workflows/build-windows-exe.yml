@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       enforce_license:
-        description: "Enforce Ed25519 License Key (requires LICENSE_PUBLIC_KEY_HEX repository secret)"
+        description: "Enforce Ed25519 License Key (optional — off by default)"
         required: false
-        default: "true"
+        default: "false"
   push:
     tags:
       - "v*"

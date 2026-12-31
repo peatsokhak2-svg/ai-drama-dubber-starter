@@ -188,6 +188,17 @@ pub fn read_license_status(app_data_dir: &Path) -> LicenseStatus {
     let enforced = COMPILE_TIME_PUBKEY_HEX
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false);
+    if !enforced {
+        return LicenseStatus {
+            valid: true,
+            machine_id,
+            customer: Some("Owner".to_string()),
+            plan: Some("pro".to_string()),
+            expires_at: Some(0),
+            reason: "Unlocked Edition".to_string(),
+            enforced: false,
+        };
+    }
     let path = license_file_path(app_data_dir);
 
     if !path.is_file() {
